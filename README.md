@@ -205,6 +205,80 @@ Passing does not prove a strategy is clean. Failing proves it is not.
 
 They are textbook examples of the interface. None is claimed to be profitable.
 
+### Count every trial, then judge the winner
+
+This is the reason the workbench exists. Take data with no edge at all, try 32 variants of a moving-average crossover
+with costs switched off, and keep the best:
+
+```bash
+fwb sweep --data data/synthetic/SYNES_1m.csv.gz --strategy sma_cross \
+  --grid fast=10,20,30,45 --grid slow=90,120,180,240 --grid target_ticks=40,80 \
+  --commission 0 --slip 0 --ledger data/study.jsonl --holdout-start 2024-01-01
+```
+
+```
+ fast  slow  target_ticks  trades        net  sharpe  profit_factor  max_drawdown
+   10   180            40    1641  37,275.00    1.06           1.10     10,125.00
+   45    90            80    1699  34,712.50    0.69           1.07     20,750.00
+   45   120            40    1757  24,437.50    0.66           1.06     15,462.50
+  ...
+
+Best variant, judged against every trial in the ledger:
+sma_cross {'fast': 10, 'slow': 180, 'stop_ticks': 40, 'target_ticks': 40, 'entry_from': '09:45', 'entry_until': '15:00'}  [research window]
+  sessions 780   trades 1,641   net 37,275.00
+  Sharpe (annual)                 1.06
+  trials recorded for 'sma_cross'      33
+  Sharpe expected from luck alone 1.02
+  probabilistic Sharpe (vs 0)     0.967
+  deflated Sharpe                 0.526
+  Newey-West t                    1.82
+  sign-flip p-value               0.037
+  track record needed (days)      627
+  ! 3.1 years of data, but the best of 33 unskilled trials is expected to show this Sharpe within 4.0 years
+  ! deflated Sharpe 0.53 is below 0.95: not distinguishable from the best of 33 lucky tries
+  probability of backtest overfitting (CSCV, 252 splits): 0.49
+ledger: data/study.jsonl (33 entries)
+```
+
+Read alone, the winner looks fine: a Sharpe of 1.06 over three years, 1,641 trades, a probabilistic Sharpe of 0.97, a
+p-value of 0.04. But it is the best of 33 tries on random data, and the report card says so. Luck alone was expected to
+produce a Sharpe of 1.02, the deflated Sharpe is 0.53, and the probability of backtest overfitting is a coin toss.
+
+How it works:
+
+- **Every run is a trial.** `Study.run` and `Study.sweep` append each backtest to a ledger file: strategy, parameters,
+  a fingerprint of the data, costs and result. Rerunning a sweep doubles the count, because you looked twice.
+- **The ledger is hash-chained.** Each entry carries the hash of the one before. Edit a result or delete a bad trial and
+  `fwb ledger study.jsonl` reports where the chain breaks. It guards against self-deception and accidents, not against
+  someone who rewrites the whole file.
+- **The report card uses the count.** Deflated Sharpe (Bailey and Lopez de Prado 2014) asks whether the result beats the
+  best that many unskilled tries would show. Also reported: probabilistic Sharpe, a Newey-West t-statistic, a sign-flip
+  p-value, the track record needed, and the minimum backtest length for that many trials.
+- **PBO** (Bailey, Borwein, Lopez de Prado and Zhu 2017) checks whether the in-sample winner of a sweep stays above the
+  median out of sample across every half-and-half split of the data.
+- **The holdout is sealed.** With `holdout_start` set, research runs never see later sessions. `open_holdout` runs a
+  frozen strategy on them and records the look. A second look is counted and shown on every later report card.
+  `preregister` writes down the hypothesis and the pass criteria first, and the ledger shows whether that happened
+  before or after the holdout was opened.
+
+```python
+from futures_workbench import data, research
+from futures_workbench.strategies import examples
+
+bars = data.load("data/synthetic/SYNES_1m.csv.gz")
+study = research.Study("data/study.jsonl", holdout_start="2024-01-01")
+sweep = study.sweep(examples.OpeningRangeBreakout, {"range_minutes": [5, 15, 30], "target_r": [1.0, 2.0]}, bars)
+chosen = examples.OpeningRangeBreakout(**sweep.best_params())
+print(research.card_text(study.report(study.run(chosen, bars))))
+print(sweep.pbo()["pbo"])
+
+study.preregister("orb", "the chosen variant, unchanged", criteria="holdout Sharpe above 0.5 after costs")
+final = study.open_holdout(chosen, bars)
+```
+
+Statistics do not replace judgement. A deflated Sharpe depends on an honest trial count, and trials you ran elsewhere
+or in your head are not in the ledger.
+
 ## Roadmap
 
 | Phase | Part | State |
@@ -212,8 +286,8 @@ They are textbook examples of the interface. None is claimed to be profitable.
 | 1 | Repository, private-material scan in CI, synthetic data generator | done |
 | 2 | Data layer: importers for your own CSV, NinjaTrader and Databento files, roll adjustment, data checks | done (vendor download command still to come) |
 | 3 | Strategy interface, fill simulator and cost model, three textbook example strategies | done |
-| 4 | Trial ledger, pre-registration, sealed holdout, overfitting checks (deflated Sharpe, PBO, SPA, permutation nulls) | next |
-| 5 | Portfolio builder and tear sheets | planned |
+| 4 | Trial ledger, pre-registration, sealed holdout, overfitting checks (deflated Sharpe, PBO, Newey-West, sign-flip) | done (SPA and random-entry nulls still to come) |
+| 5 | Portfolio builder and tear sheets | next |
 | 6 | Prop account simulator with dated, sourced rule sets and a size sweep | planned |
 | 7 | Browser UI on the engine, and a read-only demo on synthetic data | planned |
 | 8 | Docs, install guides, first release | planned |
