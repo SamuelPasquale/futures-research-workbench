@@ -170,6 +170,19 @@ def _account(args) -> int:
     return 0
 
 
+def _ui(args) -> int:
+    from . import ui
+    ui.serve(args.data, args.ledger, args.port, args.holdout_start, not args.no_browser)
+    return 0
+
+
+def _demo(args) -> int:
+    from . import ui
+    files = ui.build_demo(args.out)
+    print(f"{len(files)} files -> {args.out} (open index.html, or host the folder as static files)")
+    return 0
+
+
 def _ledger(args) -> int:
     led = research.Ledger(args.file)
     entries = led.entries()
@@ -249,6 +262,16 @@ def main(argv=None) -> int:
     a.add_argument("--seed", type=int, default=0)
     a.add_argument("--tz", default="UTC", help="time zone of trade times that carry no offset (default UTC)")
     a.set_defaults(func=_account)
+    u = sub.add_parser("ui", help="open the browser UI (served on this machine only)")
+    u.add_argument("--data", default=os.path.join("data", "synthetic"), help="folder of bar tables (default data/synthetic)")
+    u.add_argument("--ledger", default="trials.jsonl", help="trial ledger file; every run from the page is recorded here (default trials.jsonl)")
+    u.add_argument("--holdout-start", help="first date of the sealed holdout; the page sees only earlier sessions")
+    u.add_argument("--port", type=int, default=8765)
+    u.add_argument("--no-browser", action="store_true", help="do not open a browser window")
+    u.set_defaults(func=_ui)
+    d = sub.add_parser("demo", help="write the read-only demo (precomputed runs on SYNTHETIC data) as static files")
+    d.add_argument("--out", default=os.path.join("docs", "demo"))
+    d.set_defaults(func=_demo)
     g = sub.add_parser("ledger", help="verify a trial ledger and count its entries")
     g.add_argument("file")
     g.set_defaults(func=_ledger)
