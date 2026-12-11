@@ -357,6 +357,8 @@ How to read it:
 - **Most funded accounts are lost eventually.** "Funded lost" is the share of funded accounts lost inside the horizon.
   What matters is whether payouts arrive first, and how many evaluations it costs to get there (mean fees).
 - **Cash is after fees and after the profit split.** The 10th percentile is the bad year you should plan for.
+- **Mean cash can be positive with no edge.** A cheap evaluation is a lottery ticket, and a few lucky paths can pay
+  for the average. Read the median and the chance of a net loss before the mean.
 
 Rule sets are data. The three built in (`example_50k_eod`, `example_50k_static`, `example_100k_intraday`) are
 illustrative and are **not the rules of any firm**. Firms change their rules often, so enter your own firm's current
@@ -382,6 +384,28 @@ Not modelled: news and position-size rules, holding-time rules, scaling plans, t
 by case. Resampling assumes next year is drawn from the same distribution as the backtest, which is the generous
 assumption: a strategy that only worked in the past will look fine here.
 
+### Browser UI
+
+The same engine, statistics and account simulator behind one local page.
+
+```bash
+fwb synth                       # or fwb import ... for your own bars
+fwb ui --data data/synthetic    # opens http://127.0.0.1:8765/
+```
+
+![The browser UI](docs/ui.png)
+
+- **Every run from the page is a trial in the ledger** (`trials.jsonl` by default), exactly as `fwb sweep` records its
+  variants. Clicking through parameters in a browser is still a search, and the report card at the foot of each tear
+  sheet counts it.
+- Pass `--holdout-start 2024-01-01` and the page never sees the sealed sessions.
+- The prop account tab runs the result through a rule set at several sizes.
+- The server listens on 127.0.0.1 only, uses the Python standard library, loads no outside scripts or fonts, and sends
+  nothing anywhere.
+
+`fwb demo --out docs/demo` writes a read-only copy of the page as static files, with each example strategy precomputed
+on synthetic data. The copy in [`docs/demo`](docs/demo) is that output; open `docs/demo/index.html` in a browser.
+
 ## Roadmap
 
 | Phase | Part | State |
@@ -392,8 +416,8 @@ assumption: a strategy that only worked in the past will look fine here.
 | 4 | Trial ledger, pre-registration, sealed holdout, overfitting checks (deflated Sharpe, PBO, Newey-West, sign-flip) | done (SPA and random-entry nulls still to come) |
 | 5 | Portfolio builder and tear sheets | done |
 | 6 | Prop account simulator: rule sets as data, evaluation and funded stages, size sweep | done (ships illustrative rule sets only; you enter your firm's) |
-| 7 | Browser UI on the engine, and a read-only demo on synthetic data | next |
-| 8 | Docs, install guides, first release | planned |
+| 7 | Browser UI on the engine, and a read-only demo on synthetic data | done (the page runs single backtests; sweeps and portfolios are still command line only) |
+| 8 | Docs, install guides, first release | next |
 
 ## Data policy
 
