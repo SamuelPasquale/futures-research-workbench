@@ -58,13 +58,59 @@ print(synth.describe(bars))
 Not modelled: exchange holidays and early closes, bid and ask, the order book, and anything about a real market's level
 or history.
 
+### Import and check your own data
+
+```bash
+fwb import "ES 03-24.Last.txt" --format ninjatrader --out data/es.parquet --tick 0.25
+fwb import bars.csv --format csv --symbol ES --tz America/Chicago --stamp end --out data/es.csv.gz
+fwb import glbx-ohlcv-1m.csv --format databento --front --out data/es.parquet
+fwb check data/es.parquet --tick 0.25
+```
+
+| Format | Reads |
+|---|---|
+| `ninjatrader` | NinjaTrader 8 minute-bar export (Tools > Historical Data > Export): UTC, stamped at the bar end |
+| `databento` | OHLCV-1m files from your own Databento account: CSV, or DBN with `pip install databento` |
+| `csv` | Any delimited file with a header. Column names are matched loosely (`timestamp`, `Date` + `Time`, `o/h/l/c`, `Vol`). You say which time zone the times are in and whether they mark the bar's start or end |
+
+Everything becomes one bar table: UTC bar-start times, a `session` trade date (18:00 ET starts the next day's session),
+the contract, OHLC and volume. Every later part of the workbench reads only that.
+
+The import ends with the data checks. They look for the usual ways a bar file is wrong before a backtest quietly
+inherits the problem:
+
+```
+WARNING closed_hours: 151 bars in the 17:00 to 18:00 ET break and 0 on the weekend: the time zone or the bar stamp (start or end) is probably wrong
+WARNING time_zone: the busiest 8 hours start at 14:00 ET; for CME futures they normally start between 07:00 and 09:00 ET (the US day session), so the times may be in another zone
+ERROR   duplicates: 50 bars repeat a time within one contract
+INFO    rolls: 4 contract changes, mean absolute gap 26.31; prices are unadjusted, so use back_adjust() before computing indicators across a roll
+```
+
+Also checked: broken bars (high below the close), prices off the tick grid, missing weekdays, short sessions,
+sessions holding several contracts, and a "continuous" file with unmarked roll jumps.
+
+### Rolls without lookahead
+
+```python
+from futures_workbench import data, synth
+chain = synth.generate("SYNES", "2023-01-02", "2023-12-29", contracts="all")   # every listed contract, as vendors deliver it
+front = data.front_by_volume(chain)             # per session: the contract with the most volume in the PREVIOUS session
+adjusted = data.back_adjust(front, chain)       # roll gaps removed; the newest contract keeps its traded prices
+```
+
+`front_by_volume` picks each session's contract from the day before, so a backtest never knows a roll date in advance.
+`back_adjust` measures each gap where both contracts traded (the two closes of the last session before the roll) and
+shifts earlier bars by difference or by ratio. It keeps an `adjustment` column so fills can still use traded prices.
+
+Not yet: a download command for your own vendor key, and holiday calendars in the session checks.
+
 ## Roadmap
 
 | Phase | Part | State |
 |---|---|---|
 | 1 | Repository, private-material scan in CI, synthetic data generator | done |
-| 2 | Data layer: importers for your own CSV, Parquet, NinjaTrader and Databento files, roll adjustment, data checks | next |
-| 3 | Strategy interface, fill simulator and cost model, three textbook example strategies | planned |
+| 2 | Data layer: importers for your own CSV, NinjaTrader and Databento files, roll adjustment, data checks | done (vendor download command still to come) |
+| 3 | Strategy interface, fill simulator and cost model, three textbook example strategies | next |
 | 4 | Trial ledger, pre-registration, sealed holdout, overfitting checks (deflated Sharpe, PBO, SPA, permutation nulls) | planned |
 | 5 | Portfolio builder and tear sheets | planned |
 | 6 | Prop account simulator with dated, sourced rule sets and a size sweep | planned |
@@ -74,8 +120,7 @@ or history.
 ## Data policy
 
 This repository contains no market data and never will. Market data is licensed, and most licences forbid passing it on.
-The workbench ships a synthetic generator, and (from phase 2) importers for data you already hold and a downloader that
-uses your own vendor key.
+The workbench ships a synthetic generator and importers for data you already hold.
 
 ## Development
 

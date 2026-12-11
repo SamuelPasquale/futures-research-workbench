@@ -21,7 +21,8 @@ classifiers = [
 
 [project.optional-dependencies]
 parquet = ["pyarrow>=14"]
-dev = ["pytest>=7"]
+databento = ["databento>=0.40"]
+dev = ["pytest>=7", "pyarrow>=14"]
 
 [project.scripts]
 fwb = "futures_workbench.cli:main"
