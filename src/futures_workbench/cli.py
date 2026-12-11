@@ -6,7 +6,7 @@ import json
 import os
 import sys
 
-from . import __version__, data, engine, strategies, synth
+from . import __version__, data, engine, research, strategies, synth
 from .strategies import examples
 
 
@@ -96,6 +96,45 @@ def _backtest(args) -> int:
     return 0
 
 
+def _sweep(args) -> int:
+    bars = data.load(args.data)
+    grid = {}
+    for item in args.grid:
+        name, values = item.split("=", 1)
+        grid[name] = [_value(v) for v in values.split(",")]
+    costs = engine.CostModel(args.commission, args.slip, args.slip)
+    study = research.Study(args.ledger, args.holdout_start, costs)
+    factory = examples.REGISTRY[args.strategy]
+    sweep = study.sweep(factory, grid, bars)
+    table = sweep.table.drop(columns=["ledger_seq"]).sort_values("sharpe", ascending=False)
+    print(table.to_string(index=False, float_format=lambda v: f"{v:,.2f}"))
+    strat = factory(**sweep.best_params())
+    print()
+    print("Best variant, judged against every trial in the ledger:")
+    print(research.card_text(study.report(study.run(strat, bars))))
+    if len(sweep.table) >= 2 and len(sweep.daily) >= 40:
+        p = sweep.pbo(args.pbo_splits)
+        print(f"  probability of backtest overfitting (CSCV, {p['n_combinations']} splits): {p['pbo']:.2f}")
+    print(f"ledger: {args.ledger} ({len(study.ledger.entries())} entries)")
+    return 0
+
+
+def _ledger(args) -> int:
+    led = research.Ledger(args.file)
+    entries = led.entries()
+    problems = led.verify()
+    counts = {}
+    for e in entries:
+        key = (e.get("family", ""), e["kind"])
+        counts[key] = counts.get(key, 0) + 1
+    for (family, kind), k in sorted(counts.items()):
+        print(f"{family:20s} {kind:16s} {k}")
+    print(f"{len(entries)} entries; chain " + ("intact" if not problems else "BROKEN"))
+    for line in problems[:10]:
+        print("  " + line)
+    return 1 if problems else 0
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="fwb", description="futures-workbench command line")
     p.add_argument("--version", action="version", version=__version__)
@@ -131,6 +170,19 @@ def main(argv=None) -> int:
     b.add_argument("--trades", help="write the trade list to this CSV file")
     b.add_argument("--check-causal", action="store_true", help="also run the lookahead test")
     b.set_defaults(func=_backtest)
+    w = sub.add_parser("sweep", help="run a parameter grid; every variant is recorded and the best one is judged against all of them")
+    w.add_argument("--data", required=True)
+    w.add_argument("--strategy", required=True, choices=sorted(examples.REGISTRY))
+    w.add_argument("--grid", action="append", required=True, metavar="NAME=V1,V2,...", help="values to try for one parameter, repeatable")
+    w.add_argument("--ledger", required=True, help="trial ledger file (created if missing, appended to otherwise)")
+    w.add_argument("--holdout-start", help="first date of the sealed holdout; the sweep sees only earlier sessions")
+    w.add_argument("--commission", type=float, default=2.0)
+    w.add_argument("--slip", type=float, default=1.0)
+    w.add_argument("--pbo-splits", type=int, default=10)
+    w.set_defaults(func=_sweep)
+    g = sub.add_parser("ledger", help="verify a trial ledger and count its entries")
+    g.add_argument("file")
+    g.set_defaults(func=_ledger)
     c = sub.add_parser("check", help="run the data checks on a bar table")
     c.add_argument("file")
     c.add_argument("--tick", type=float)
