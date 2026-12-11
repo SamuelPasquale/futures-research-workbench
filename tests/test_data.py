@@ -146,7 +146,7 @@ def test_checks_catch_problems(front):
     assert "closed_hours" in got and "time_zone" in got
     # end-stamped bars read as start-stamped: every session spills one bar into the break
     late = front.assign(ts=front["ts"] + pd.Timedelta(minutes=1))
-    assert "closed_hours" in names(data.check(late))
+    assert "closed_hours" in names(data.check(late), "warning")
     # duplicates, broken bars, off-grid prices
     dup = pd.concat([front, front.head(50)], ignore_index=True)
     assert "duplicates" in names(data.check(dup), "error")
