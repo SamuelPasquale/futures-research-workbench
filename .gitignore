@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+.venv/
+.pytest_cache/
+# generated or imported market data never goes into the repository
+data/
+*.csv.gz
+*.parquet
+*.dbn
+*.dbn.zst
