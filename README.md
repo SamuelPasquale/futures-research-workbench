@@ -6,15 +6,57 @@ that count, and a prop account simulator that judges the result against an accou
 
 It runs on your own machine. Nothing leaves it.
 
-> **Status: early.** This repository is being built in the open, phase by phase. What is listed under "Works today"
-> is tested and usable. Everything else is a plan, not a promise.
+> **Status: 0.1, early.** Everything described below is tested and usable. It is young software: read the fill rules
+> before trusting a number, and check results against a tool you already trust.
 
-## Works today
+**[Demo on synthetic data](docs/demo)** · [Writing a strategy](docs/writing-a-strategy.md) · [Rule sets](docs/rule-sets.md) · [Changelog](CHANGELOG.md)
+
+## Install
+
+Python 3.10 or newer. The only dependencies are numpy and pandas.
+
+```bash
+pip install git+https://github.com/SamuelPasquale/futures-research-workbench
+```
+
+or, to work on it:
+
+```bash
+git clone https://github.com/SamuelPasquale/futures-research-workbench
+cd futures-research-workbench
+pip install -e ".[dev]"
+```
+
+Optional extras: `[parquet]` for Parquet bar tables, `[databento]` to read DBN files from your own Databento account.
+
+## Five-minute tour
+
+```bash
+fwb synth                                                     # synthetic 1-minute bars: no market data needed
+fwb backtest --data data/synthetic/SYNES_1m.csv.gz --strategy orb --check-causal --trades orb.csv --tearsheet orb.html
+fwb sweep --data data/synthetic/SYNES_1m.csv.gz --strategy sma_cross --grid fast=10,20,30 --grid slow=90,180 --ledger trials.jsonl
+fwb account --trades orb.csv --rules example_50k_eod          # an illustrative rule set, not any firm's
+fwb ui                                                        # the same in a browser, on this machine only
+python examples/custom_strategy.py                            # a strategy of your own, start to finish
+```
+
+Nothing in the tour makes money: the synthetic data has no edge by construction, and the tools say so. That is the
+point. A workbench that reports an edge on noise is broken.
+
+| Part | What it does | Command |
+|---|---|---|
+| Data | Synthetic tape, importers for bars you hold, roll handling, data checks | `fwb synth`, `fwb import`, `fwb check` |
+| Engine | Orders to trades under explicit fill rules and costs; a lookahead test | `fwb backtest` |
+| Research integrity | Trial ledger, sealed holdout, deflated Sharpe, PBO and friends | `fwb sweep`, `fwb ledger` |
+| Portfolio | Combine trade lists, correlations, self-contained tear sheets | `fwb portfolio` |
+| Prop account | Rule sets as data, evaluation and funded stages, size sweep | `fwb account` |
+| Browser UI | One local page over all of it; static demo | `fwb ui`, `fwb demo` |
+
+## Guide
 
 ### Synthetic 1-minute futures data
 
 ```bash
-pip install -e .
 fwb synth --start 2021-01-04 --end 2024-12-31
 ```
 
@@ -417,7 +459,10 @@ on synthetic data. The copy in [`docs/demo`](docs/demo) is that output; open `do
 | 5 | Portfolio builder and tear sheets | done |
 | 6 | Prop account simulator: rule sets as data, evaluation and funded stages, size sweep | done (ships illustrative rule sets only; you enter your firm's) |
 | 7 | Browser UI on the engine, and a read-only demo on synthetic data | done (the page runs single backtests; sweeps and portfolios are still command line only) |
-| 8 | Docs, install guides, first release | next |
+| 8 | Docs, install guide, worked example, version 0.1.0 | done |
+
+Still to come: a download command for vendors that allow it (with your own key), the SPA test and random-entry nulls,
+exchange holiday calendars, sweeps and portfolios in the browser UI.
 
 ## Data policy
 
@@ -431,6 +476,8 @@ pip install -e ".[dev]"
 pytest
 python scripts/scan_private.py
 ```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Disclaimer
 
