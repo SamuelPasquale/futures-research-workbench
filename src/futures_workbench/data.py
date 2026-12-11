@@ -275,9 +275,11 @@ def check(bars: pd.DataFrame, tick: float | None = None, bar_minutes: int = 1) -
 
     local = bars["ts"].dt.tz_convert(ET)
     mins = local.dt.hour * 60 + local.dt.minute
-    in_break = int(((mins >= 17 * 60) & (mins < 18 * 60)).sum())
+    break_mask = (mins >= 17 * 60) & (mins < 18 * 60)
+    in_break = int(break_mask.sum())
+    break_days = local[break_mask].dt.date.nunique() / max(1, local.dt.date.nunique())
     weekend = int(((local.dt.dayofweek == 5) | ((local.dt.dayofweek == 6) & (mins < 18 * 60)) | ((local.dt.dayofweek == 4) & (mins >= 17 * 60))).sum())
-    if in_break > 0.001 * n or weekend > 0.001 * n:
+    if in_break > 0.001 * n or weekend > 0.001 * n or break_days > 0.3:
         add("warning", "closed_hours", f"{in_break:,} bars in the 17:00 to 18:00 ET break and {weekend:,} on the weekend: the time zone or the bar stamp (start or end) is probably wrong")
     elif in_break or weekend:
         add("info", "closed_hours", f"{in_break + weekend:,} bars outside the usual electronic session")

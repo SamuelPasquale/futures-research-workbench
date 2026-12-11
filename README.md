@@ -80,7 +80,7 @@ The import ends with the data checks. They look for the usual ways a bar file is
 inherits the problem:
 
 ```
-WARNING closed_hours: 151 bars in the 17:00 to 18:00 ET break and 0 on the weekend: the time zone or the bar stamp (start or end) is probably wrong
+WARNING closed_hours: 151 bars in the 17:00 to 18:00 ET break and 30 on the weekend: the time zone or the bar stamp (start or end) is probably wrong
 WARNING time_zone: the busiest 8 hours start at 14:00 ET; for CME futures they normally start between 07:00 and 09:00 ET (the US day session), so the times may be in another zone
 ERROR   duplicates: 50 bars repeat a time within one contract
 INFO    rolls: 4 contract changes, mean absolute gap 26.31; prices are unadjusted, so use back_adjust() before computing indicators across a roll
