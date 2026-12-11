@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "futures-workbench"
+version = "0.1.0.dev0"
+description = "A local research workbench for systematic futures strategies: honest backtests, overfitting checks and a prop account simulator."
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Samuel Pasquale" }]
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24", "pandas>=2.0"]
+classifiers = [
+  "Development Status :: 2 - Pre-Alpha",
+  "Intended Audience :: Financial and Insurance Industry",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Topic :: Office/Business :: Financial :: Investment",
+]
+
+[project.optional-dependencies]
+parquet = ["pyarrow>=14"]
+dev = ["pytest>=7"]
+
+[project.scripts]
+fwb = "futures_workbench.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/SamuelPasquale/futures-research-workbench"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
