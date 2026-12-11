@@ -6,7 +6,8 @@ import json
 import os
 import sys
 
-from . import __version__, data, synth
+from . import __version__, data, engine, strategies, synth
+from .strategies import examples
 
 
 def _synth(args) -> int:
@@ -53,6 +54,48 @@ def _check(args) -> int:
     return _report(data.load(args.file), args.tick)
 
 
+def _value(text: str):
+    for cast in (int, float):
+        try:
+            return cast(text)
+        except ValueError:
+            pass
+    return text
+
+
+def _backtest(args) -> int:
+    bars = data.load(args.data)
+    params = dict(p.split("=", 1) for p in args.param)
+    strat = examples.REGISTRY[args.strategy](**{k: _value(v) for k, v in params.items()})
+    costs = engine.CostModel(args.commission, args.slip, args.stop_slip if args.stop_slip is not None else args.slip)
+    instrument = engine.Instrument(str(bars["symbol"].iat[0]), args.tick, args.point_value) if args.tick and args.point_value else None
+    result = strategies.run(strat, bars, instrument, costs, None if args.flat_time == "none" else args.flat_time)
+    m = result.metrics()
+    print(f"{strat.name} {strat.params}")
+    print(f"costs: {costs.commission_per_side:g} per side, {costs.market_slip_ticks:g} tick(s) on market and stop-entry fills, {costs.stop_slip_ticks:g} on stop exits")
+    if not m["trades"]:
+        print("no trades")
+        return 0
+    for label, key, fmt in (("trades", "trades", "{:,}"), ("sessions", "sessions", "{:,}"), ("net", "net", "{:,.2f}"), ("gross", "gross", "{:,.2f}"),
+                            ("slippage", "slippage", "{:,.2f}"), ("commission", "commission", "{:,.2f}"), ("win rate", "win_rate", "{:.1%}"),
+                            ("average trade", "avg_trade", "{:,.2f}"), ("profit factor", "profit_factor", "{:.2f}"),
+                            ("Sharpe (daily, annualised)", "sharpe", "{:.2f}"), ("max drawdown", "max_drawdown", "{:,.2f}")):
+        print(f"  {label:28s}{fmt.format(m[key])}")
+    print("  exits: " + ", ".join(f"{k} {v}" for k, v in result.trades["reason"].value_counts().items()))
+    if result.open_at_end:
+        print(f"  {result.open_at_end} trade(s) still open at the end of the data were dropped")
+    if args.trades:
+        result.trades.to_csv(args.trades, index=False)
+        print(f"  trades -> {args.trades}")
+    if args.check_causal:
+        problems = strategies.check_causal(strat, bars)
+        print("  lookahead test: " + ("passed" if not problems else "FAILED"))
+        for line in problems[:5]:
+            print("    " + line)
+        return 1 if problems else 0
+    return 0
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="fwb", description="futures-workbench command line")
     p.add_argument("--version", action="version", version=__version__)
@@ -75,6 +118,19 @@ def main(argv=None) -> int:
     i.add_argument("--tick", type=float, help="tick size, to check that prices sit on the grid")
     i.add_argument("--out", required=True, help="output file: .csv, .csv.gz or .parquet")
     i.set_defaults(func=_import)
+    b = sub.add_parser("backtest", help="run one of the example strategies on a bar table")
+    b.add_argument("--data", required=True)
+    b.add_argument("--strategy", required=True, choices=sorted(examples.REGISTRY))
+    b.add_argument("--param", action="append", default=[], metavar="NAME=VALUE", help="strategy parameter, repeatable")
+    b.add_argument("--commission", type=float, default=2.0, help="per contract per side (default 2.0)")
+    b.add_argument("--slip", type=float, default=1.0, help="ticks of slippage on market and stop-entry fills (default 1)")
+    b.add_argument("--stop-slip", type=float, help="ticks of slippage on stop exits (default: same as --slip)")
+    b.add_argument("--flat-time", default="16:55", help='ET time by which positions are closed, or "none" (default 16:55)')
+    b.add_argument("--tick", type=float, help="tick size, for a symbol without a built-in specification")
+    b.add_argument("--point-value", type=float, help="currency per point, with --tick")
+    b.add_argument("--trades", help="write the trade list to this CSV file")
+    b.add_argument("--check-causal", action="store_true", help="also run the lookahead test")
+    b.set_defaults(func=_backtest)
     c = sub.add_parser("check", help="run the data checks on a bar table")
     c.add_argument("file")
     c.add_argument("--tick", type=float)
