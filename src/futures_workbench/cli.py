@@ -6,7 +6,7 @@ import json
 import os
 import sys
 
-from . import __version__, data, engine, portfolio, research, strategies, synth, tearsheet
+from . import __version__, account, data, engine, portfolio, research, strategies, synth, tearsheet
 from .strategies import examples
 
 
@@ -145,6 +145,31 @@ def _portfolio(args) -> int:
     return 0
 
 
+def _account(args) -> int:
+    rules = account.EXAMPLES[args.rules] if args.rules in account.EXAMPLES else account.RuleSet.load(args.rules)
+    if args.show_rules:
+        print(rules.to_json())
+        return 0
+    if not args.trades:
+        print("--trades is required", file=sys.stderr)
+        return 2
+    try:
+        days = account.from_trades(args.trades, args.tz)
+    except (OSError, ValueError) as e:
+        print(f"cannot read the trade list: {e}", file=sys.stderr)
+        return 2
+    sizes = [float(x) for x in args.sizes.split(",")]
+    print(f"rules: {rules.name} (as of {rules.as_of}; {rules.source})")
+    print(f"history: {len(days):,} trading days, {int((days['net'] != 0).sum()):,} with trades; {args.paths:,} resampled paths of {args.months} months, blocks of {args.block} days")
+    table = account.size_sweep(days, rules, sizes, months=args.months, paths=args.paths, block=args.block, seed=args.seed)
+    table.columns = ["size", "pass rate", "days to pass", "funded lost", "P(payout)", "days to 1st payout", "mean cash", "median cash", "10th pct cash", "P(net loss)", "mean fees"]
+    print(table.to_string(index=False, na_rep="-", formatters={
+        "size": "{:g}".format, "pass rate": "{:.0%}".format, "funded lost": "{:.0%}".format, "P(payout)": "{:.0%}".format, "P(net loss)": "{:.0%}".format,
+        "days to pass": "{:.0f}".format, "days to 1st payout": "{:.0f}".format, "mean cash": "{:,.0f}".format, "median cash": "{:,.0f}".format,
+        "10th pct cash": "{:,.0f}".format, "mean fees": "{:,.0f}".format}))
+    return 0
+
+
 def _ledger(args) -> int:
     led = research.Ledger(args.file)
     entries = led.entries()
@@ -213,6 +238,17 @@ def main(argv=None) -> int:
     f.add_argument("--out", help="write a self-contained HTML tear sheet to this file")
     f.add_argument("--title", default="Portfolio")
     f.set_defaults(func=_portfolio)
+    a = sub.add_parser("account", help="run a trade list through a funded-account rule set at several sizes")
+    a.add_argument("--trades", help="trade list: from `fwb backtest --trades`, NinjaTrader, or any CSV with exit time and profit")
+    a.add_argument("--rules", required=True, help=f"a built-in illustrative example ({', '.join(account.EXAMPLES)}) or a JSON file with your firm's rules")
+    a.add_argument("--show-rules", action="store_true", help="print the rule set as JSON (a template for your own file) and stop")
+    a.add_argument("--sizes", default="1,2,3,4,5", help="size multipliers to compare (default 1,2,3,4,5)")
+    a.add_argument("--months", type=int, default=12)
+    a.add_argument("--paths", type=int, default=1000)
+    a.add_argument("--block", type=int, default=5, help="days per resampled block (default 5)")
+    a.add_argument("--seed", type=int, default=0)
+    a.add_argument("--tz", default="UTC", help="time zone of trade times that carry no offset (default UTC)")
+    a.set_defaults(func=_account)
     g = sub.add_parser("ledger", help="verify a trial ledger and count its entries")
     g.add_argument("file")
     g.set_defaults(func=_ledger)
