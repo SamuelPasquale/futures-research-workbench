@@ -136,10 +136,28 @@ def _bridged(rng: np.random.Generator, total: float) -> np.ndarray:
     return x + _W * (total - x.sum())
 
 
-def generate(symbol: str = "SYNES", start: str | dt.date = "2023-01-02", end: str | dt.date = "2023-12-29", seed: int = 7) -> pd.DataFrame:
-    """Synthetic 1-minute bars of the front contract. Columns: ts (UTC, bar start), session, symbol, contract, OHLC, volume."""
+def _quarterlies(session: dt.date) -> list[tuple[str, dt.date]]:
+    out = []
+    for year in (session.year, session.year + 1):
+        for month in (3, 6, 9, 12):
+            expiry = third_friday(year, month)
+            if expiry >= session:
+                out.append((f"{MONTH_CODES[month]}{year % 100:02d}", expiry))
+    return out
+
+
+def generate(symbol: str = "SYNES", start: str | dt.date = "2023-01-02", end: str | dt.date = "2023-12-29", seed: int = 7,
+             contracts: str = "front") -> pd.DataFrame:
+    """Synthetic 1-minute bars. Columns: ts (UTC, bar start), session, symbol, contract, OHLC, volume.
+
+    contracts="front": one contract per session, changed on a fixed calendar rule (8 days before expiry).
+    contracts="all":   the nearest contract until it expires and the next one from 30 days before that, with volume moving
+                       from the first to the second over the days around the roll, as raw vendor files look. Use it to
+                       exercise front-contract selection and roll adjustment."""
     if symbol not in SPECS:
         raise ValueError(f"unknown synthetic symbol {symbol!r}; choose one of {sorted(SPECS)}")
+    if contracts not in ("front", "all"):
+        raise ValueError('contracts must be "front" or "all"')
     spec = SPECS[symbol]
     start, end = pd.Timestamp(start).date(), pd.Timestamp(end).date()
     if start < EPOCH:
@@ -151,6 +169,10 @@ def generate(symbol: str = "SYNES", start: str | dt.date = "2023-01-02", end: st
     crc, parts = _crc(symbol), []
     minute_drift = spec.drift / 252.0 / BARS_PER_SESSION
     offsets = np.arange(BARS_PER_SESSION, dtype="int64") * 60_000_000_000
+
+    def px(log_price, basis):
+        return np.round(np.exp(log_price) * basis / spec.tick) * spec.tick
+
     for day in days:
         s = state.loc[day]
         xm = _bridged(np.random.default_rng([seed, 21, day.toordinal()]), s.z_m)
@@ -160,23 +182,32 @@ def generate(symbol: str = "SYNES", start: str | dt.date = "2023-01-02", end: st
         open0 = s.prev_close + s.gap
         log_close = open0 + np.cumsum(r)
         log_open = np.concatenate(([open0], log_close[:-1]))
-        code, expiry = front_contract(day)
-        basis = np.exp(CARRY * (expiry - day).days / 365.0)
         minute_sd = np.sqrt(_W) * np.hypot(spec.beta * s.sig, s.sig_i)
         wick = np.abs(rng.standard_normal((2, BARS_PER_SESSION))) * minute_sd * 0.6
-        o = np.round(np.exp(log_open) * basis / spec.tick) * spec.tick
-        c = np.round(np.exp(log_close) * basis / spec.tick) * spec.tick
-        h = np.maximum(np.maximum(o, c), np.round(np.exp(np.maximum(log_open, log_close) + wick[0]) * basis / spec.tick) * spec.tick)
-        l = np.minimum(np.minimum(o, c), np.round(np.exp(np.minimum(log_open, log_close) - wick[1]) * basis / spec.tick) * spec.tick)
         day_volume = spec.daily_volume * (s.sig / _VOL_MEAN) * np.exp(0.25 * s.vol_shock)
-        v = np.maximum(1, np.round(day_volume * _VOLUME_SHAPE * np.exp(0.5 * rng.standard_normal(BARS_PER_SESSION) - 0.125))).astype("int64")
+        volume = day_volume * _VOLUME_SHAPE * np.exp(0.5 * rng.standard_normal(BARS_PER_SESSION) - 0.125)
         session_open = pd.Timestamp(dt.datetime.combine(day - dt.timedelta(days=1), dt.time(18, 0)), tz=ET).tz_convert("UTC")
         ts = pd.to_datetime(session_open.value + offsets, utc=True)
-        parts.append(pd.DataFrame({"ts": ts, "session": day, "symbol": symbol, "contract": code,
-                                   "open": o, "high": h, "low": l, "close": c, "volume": v}))
+        if contracts == "front":
+            code, expiry = front_contract(day)
+            listed = [(code, expiry, 1.0)]
+        else:
+            (near, near_exp), (far, far_exp) = _quarterlies(day)[:2]
+            dte = (near_exp - day).days
+            share = 1.0 / (1.0 + np.exp(-(dte - ROLL_DAYS_BEFORE_EXPIRY - 0.5) / 1.2))
+            listed = [(near, near_exp, share)] + ([(far, far_exp, 1.0 - share)] if dte <= 30 else [])
+        for code, expiry, share in listed:
+            basis = np.exp(CARRY * (expiry - day).days / 365.0)
+            o, c = px(log_open, basis), px(log_close, basis)
+            h = np.maximum(np.maximum(o, c), px(np.maximum(log_open, log_close) + wick[0], basis))
+            l = np.minimum(np.minimum(o, c), px(np.minimum(log_open, log_close) - wick[1], basis))
+            v = np.maximum(1, np.round(volume * share)).astype("int64")
+            parts.append(pd.DataFrame({"ts": ts, "session": day, "symbol": symbol, "contract": code,
+                                       "open": o, "high": h, "low": l, "close": c, "volume": v}))
     if not parts:
         return pd.DataFrame(columns=COLUMNS)
-    return pd.concat(parts, ignore_index=True)[COLUMNS]
+    out = pd.concat(parts, ignore_index=True)[COLUMNS]
+    return out if contracts == "front" else out.sort_values(["ts", "contract"], kind="stable").reset_index(drop=True)
 
 
 def describe(bars: pd.DataFrame) -> dict:
