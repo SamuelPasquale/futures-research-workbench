@@ -279,6 +279,49 @@ final = study.open_holdout(chosen, bars)
 Statistics do not replace judgement. A deflated Sharpe depends on an honest trial count, and trials you ran elsewhere
 or in your head are not in the ledger.
 
+### Portfolios and tear sheets
+
+A strategy is judged by what it does to the account, so the unit is the book's daily P&L.
+
+```bash
+fwb backtest --data data/synthetic/SYNES_1m.csv.gz --strategy orb --trades orb.csv --tearsheet orb.html
+fwb portfolio orb=orb.csv sma_cross=sma_cross.csv@2 donchian=donchian.csv --out book.html
+```
+
+```
+3 components, 780 sessions
+  net                         -154,893.25
+  Sharpe (daily, annualised)  -1.37
+  max drawdown                201,335.25
+  sum of component drawdowns  224,655.75
+  worst day                   -7,056.50
+  mean pairwise correlation   0.02
+component  size        net  sharpe  max_drawdown  share_of_net  corr_to_rest  net_on_worst_days  book_sharpe_without
+      orb  1.00 -20,491.75   -0.40     57,515.75          0.13          0.10         -31,987.25                -1.40
+sma_cross  2.00 -94,654.00   -0.99    124,983.00          0.61         -0.02        -147,572.00                -0.96
+ donchian  1.00 -39,747.50   -1.27     42,157.00          0.26         -0.06         -10,073.50                -1.04
+tear sheet -> book.html
+```
+
+(Three example strategies on data with no edge, after costs: a book of losers is a bigger loser. The numbers that
+matter here are the ones in the right-hand columns.)
+
+For each component the book reports what a standalone backtest cannot: its correlation to the rest of the book, what it
+earned on the book's worst 5% of days, and the book's Sharpe without it. A component with a mediocre Sharpe that makes
+money on the book's worst days is worth more than its own curve suggests, and a good-looking one that loses on those
+days is worth less.
+
+Trade lists from elsewhere join the same book. `load_trades` reads a NinjaTrader Strategy Analyzer export (Trades tab,
+right click, Export) or any CSV with an exit time and a profit column, so strategies backtested in another tool can be
+weighed against ones tested here. Their fills are that tool's fills, not this engine's.
+
+Tear sheets are single HTML files with no external scripts, fonts or data. They open offline, follow light and dark
+mode, and can be attached to an email.
+
+![Tear sheet of one strategy](docs/tearsheet_orb.png)
+
+![Tear sheet of a portfolio](docs/tearsheet_book.png)
+
 ## Roadmap
 
 | Phase | Part | State |
@@ -287,8 +330,8 @@ or in your head are not in the ledger.
 | 2 | Data layer: importers for your own CSV, NinjaTrader and Databento files, roll adjustment, data checks | done (vendor download command still to come) |
 | 3 | Strategy interface, fill simulator and cost model, three textbook example strategies | done |
 | 4 | Trial ledger, pre-registration, sealed holdout, overfitting checks (deflated Sharpe, PBO, Newey-West, sign-flip) | done (SPA and random-entry nulls still to come) |
-| 5 | Portfolio builder and tear sheets | next |
-| 6 | Prop account simulator with dated, sourced rule sets and a size sweep | planned |
+| 5 | Portfolio builder and tear sheets | done |
+| 6 | Prop account simulator with dated, sourced rule sets and a size sweep | next |
 | 7 | Browser UI on the engine, and a read-only demo on synthetic data | planned |
 | 8 | Docs, install guides, first release | planned |
 
