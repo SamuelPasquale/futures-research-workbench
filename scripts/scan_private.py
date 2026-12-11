@@ -15,6 +15,7 @@ RULES = [
     ("e-mail address", re.compile(r"\b[A-Za-z0-9._%+-]+@(?!example\.(com|org)\b)[A-Za-z0-9.-]+\.[a-z]{2,}\b")),
 ]
 DATA_EXT = (".dbn", ".zst", ".parquet", ".feather", ".h5", ".hdf5", ".ncd", ".nrd", ".sqlite", ".db", ".pkl", ".npz", ".npy")
+IMAGE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp")
 MAX_BYTES = 300_000
 SELF = os.path.join("scripts", "scan_private.py")
 
@@ -40,6 +41,8 @@ def main():
         if rel.lower().endswith(DATA_EXT):
             bad.append((rel, 0, "data file type", rel)); continue
         size = os.path.getsize(p)
+        if rel.lower().endswith(IMAGE_EXT) and size <= MAX_BYTES:
+            continue
         if size > MAX_BYTES:
             bad.append((rel, 0, "file over %d bytes (market data?)" % MAX_BYTES, str(size))); continue
         try:

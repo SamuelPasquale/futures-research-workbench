@@ -6,7 +6,7 @@ import json
 import os
 import sys
 
-from . import __version__, data, engine, research, strategies, synth
+from . import __version__, data, engine, portfolio, research, strategies, synth, tearsheet
 from .strategies import examples
 
 
@@ -87,6 +87,10 @@ def _backtest(args) -> int:
     if args.trades:
         result.trades.to_csv(args.trades, index=False)
         print(f"  trades -> {args.trades}")
+    if args.tearsheet:
+        with open(args.tearsheet, "w", encoding="utf-8") as f:
+            f.write(tearsheet.render(result))
+        print(f"  tear sheet -> {args.tearsheet}")
     if args.check_causal:
         problems = strategies.check_causal(strat, bars)
         print("  lookahead test: " + ("passed" if not problems else "FAILED"))
@@ -116,6 +120,28 @@ def _sweep(args) -> int:
         p = sweep.pbo(args.pbo_splits)
         print(f"  probability of backtest overfitting (CSCV, {p['n_combinations']} splits): {p['pbo']:.2f}")
     print(f"ledger: {args.ledger} ({len(study.ledger.entries())} entries)")
+    return 0
+
+
+def _portfolio(args) -> int:
+    components, sizes = {}, {}
+    for item in args.component:
+        name, rest = item.split("=", 1)
+        path, _, size = rest.partition("@")
+        components[name] = portfolio.load_trades(path, args.tz)
+        sizes[name] = float(size) if size else 1.0
+    book = portfolio.combine(components, sizes)
+    s = book.summary()
+    print(f"{s['components']} components, {s['sessions']:,} sessions")
+    for label, key, fmt in (("net", "net", "{:,.2f}"), ("Sharpe (daily, annualised)", "sharpe", "{:.2f}"), ("max drawdown", "max_drawdown", "{:,.2f}"),
+                            ("sum of component drawdowns", "sum_of_component_drawdowns", "{:,.2f}"), ("worst day", "worst_day", "{:,.2f}"),
+                            ("mean pairwise correlation", "mean_pairwise_correlation", "{:.2f}")):
+        print(f"  {label:28s}{fmt.format(s[key])}")
+    print(book.components().to_string(index=False, float_format=lambda v: f"{v:,.2f}"))
+    if args.out:
+        with open(args.out, "w", encoding="utf-8") as f:
+            f.write(tearsheet.render_portfolio(book, args.title))
+        print(f"tear sheet -> {args.out}")
     return 0
 
 
@@ -168,6 +194,7 @@ def main(argv=None) -> int:
     b.add_argument("--tick", type=float, help="tick size, for a symbol without a built-in specification")
     b.add_argument("--point-value", type=float, help="currency per point, with --tick")
     b.add_argument("--trades", help="write the trade list to this CSV file")
+    b.add_argument("--tearsheet", help="write a self-contained HTML tear sheet to this file")
     b.add_argument("--check-causal", action="store_true", help="also run the lookahead test")
     b.set_defaults(func=_backtest)
     w = sub.add_parser("sweep", help="run a parameter grid; every variant is recorded and the best one is judged against all of them")
@@ -180,6 +207,12 @@ def main(argv=None) -> int:
     w.add_argument("--slip", type=float, default=1.0)
     w.add_argument("--pbo-splits", type=int, default=10)
     w.set_defaults(func=_sweep)
+    f = sub.add_parser("portfolio", help="combine trade lists into one book: figures, correlations and a tear sheet")
+    f.add_argument("component", nargs="+", metavar="NAME=TRADES.csv[@SIZE]", help="a trade list (from `fwb backtest --trades`, NinjaTrader or any CSV with exit time and profit) and an optional size multiplier")
+    f.add_argument("--tz", default="UTC", help="time zone of trade times that carry no offset (default UTC)")
+    f.add_argument("--out", help="write a self-contained HTML tear sheet to this file")
+    f.add_argument("--title", default="Portfolio")
+    f.set_defaults(func=_portfolio)
     g = sub.add_parser("ledger", help="verify a trial ledger and count its entries")
     g.add_argument("file")
     g.set_defaults(func=_ledger)
