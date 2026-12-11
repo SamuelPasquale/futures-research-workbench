@@ -322,6 +322,66 @@ mode, and can be attached to an email.
 
 ![Tear sheet of a portfolio](docs/tearsheet_book.png)
 
+### Prop account simulator
+
+A funded-account programme pays on its own rules, not on your Sharpe ratio: a profit target, a loss limit that may
+trail your balance, a daily limit, payout conditions and fees. The simulator resamples the strategy's own daily history
+into many possible years and runs each one through the whole business: buy an evaluation, buy another after a failure,
+trade the funded account after a pass, take payouts when allowed, start over when the account is lost.
+
+```bash
+fwb backtest --data data/synthetic/SYNES_1m.csv.gz --strategy sma_cross \
+  --param fast=10 --param slow=180 --param target_ticks=40 --commission 0 --slip 0 --trades lucky.csv
+fwb account --trades lucky.csv --rules example_50k_eod --sizes 1,2,3,5,8
+```
+
+```
+rules: example_50k_eod (as of 2026-01-01; illustrative example, not the rules of any firm)
+history: 1,042 trading days, 800 with trades; 1,000 resampled paths of 12 months, blocks of 5 days
+size pass rate days to pass funded lost P(payout) days to 1st payout mean cash median cash 10th pct cash P(net loss) mean fees
+   1       31%           10         94%       90%                 73     3,582       2,412        -1,900         29%     1,860
+   2       24%            4         96%       95%                 63     6,415       4,300        -3,900         30%     4,256
+   3       21%            3         96%       92%                 67     6,372       3,500        -6,310         38%     5,459
+   5       15%            3         96%       85%                 81     2,901      -1,656       -10,900         54%     7,941
+   8       11%            3         97%       64%                 97    -3,442      -9,200       -14,200         72%    10,783
+```
+
+(The input is the luckiest variant of the sweep above, run without costs on data that has no edge. It is here to show
+the mechanics. Do not read the cash column as a forecast of anything.)
+
+How to read it:
+
+- **Size is the decision.** Mean cash peaks at 2 to 3 contracts and then falls, while the chance of ending the year
+  out of pocket climbs from 29% to 72%. Look for a range of sizes where cash stays near its best and the loss
+  probability stays low. A single peak next to a cliff is a sizing accident.
+- **Most funded accounts are lost eventually.** "Funded lost" is the share of funded accounts lost inside the horizon.
+  What matters is whether payouts arrive first, and how many evaluations it costs to get there (mean fees).
+- **Cash is after fees and after the profit split.** The 10th percentile is the bad year you should plan for.
+
+Rule sets are data. The three built in (`example_50k_eod`, `example_50k_static`, `example_100k_intraday`) are
+illustrative and are **not the rules of any firm**. Firms change their rules often, so enter your own firm's current
+rules, with the date you read them and the page you read them on:
+
+```bash
+fwb account --rules example_50k_eod --show-rules > my_firm.json    # a template: edit every field, set as_of and source
+fwb account --trades lucky.csv --rules my_firm.json
+```
+
+| Modelled | Options |
+|---|---|
+| Maximum loss | static, trailing on end-of-day balance, or trailing on the intraday peak; optional lock level |
+| Daily loss limit | loses the account, or stops trading for the day |
+| Evaluation | profit target, minimum trading days, consistency rule, time limit, one-off or monthly fee, activation fee |
+| Payouts | minimum profit, buffer left in the account, winning days, waiting period, cap, profit split |
+
+A trade list written by `fwb backtest --trades` carries each trade's worst and best open profit, so intraday limits are
+tested against intraday swings. A list from another tool gives closed P&L only, which flatters intraday rules.
+When the order of a day's high and low is unknown, the cautious order is assumed.
+
+Not modelled: news and position-size rules, holding-time rules, scaling plans, taxes, and anything a firm decides case
+by case. Resampling assumes next year is drawn from the same distribution as the backtest, which is the generous
+assumption: a strategy that only worked in the past will look fine here.
+
 ## Roadmap
 
 | Phase | Part | State |
@@ -331,8 +391,8 @@ mode, and can be attached to an email.
 | 3 | Strategy interface, fill simulator and cost model, three textbook example strategies | done |
 | 4 | Trial ledger, pre-registration, sealed holdout, overfitting checks (deflated Sharpe, PBO, Newey-West, sign-flip) | done (SPA and random-entry nulls still to come) |
 | 5 | Portfolio builder and tear sheets | done |
-| 6 | Prop account simulator with dated, sourced rule sets and a size sweep | next |
-| 7 | Browser UI on the engine, and a read-only demo on synthetic data | planned |
+| 6 | Prop account simulator: rule sets as data, evaluation and funded stages, size sweep | done (ships illustrative rule sets only; you enter your firm's) |
+| 7 | Browser UI on the engine, and a read-only demo on synthetic data | next |
 | 8 | Docs, install guides, first release | planned |
 
 ## Data policy
