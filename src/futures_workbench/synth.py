@@ -183,7 +183,11 @@ def generate(symbol: str = "SYNES", start: str | dt.date = "2023-01-02", end: st
         log_close = open0 + np.cumsum(r)
         log_open = np.concatenate(([open0], log_close[:-1]))
         minute_sd = np.sqrt(_W) * np.hypot(spec.beta * s.sig, s.sig_i)
-        wick = np.abs(rng.standard_normal((2, BARS_PER_SESSION))) * minute_sd * 0.6
+        # High and low: the maximum and minimum of a Brownian path between the bar's open and close. This keeps a
+        # resting order fair: a price that is touched inside a bar is, on average, where the path continues from.
+        d, u = log_close - log_open, rng.random((2, BARS_PER_SESSION))
+        reach = np.sqrt(d * d - 2.0 * minute_sd ** 2 * np.log(1.0 - u))
+        log_high, log_low = log_open + (d + reach[0]) / 2.0, log_open + (d - reach[1]) / 2.0
         day_volume = spec.daily_volume * (s.sig / _VOL_MEAN) * np.exp(0.25 * s.vol_shock)
         volume = day_volume * _VOLUME_SHAPE * np.exp(0.5 * rng.standard_normal(BARS_PER_SESSION) - 0.125)
         session_open = pd.Timestamp(dt.datetime.combine(day - dt.timedelta(days=1), dt.time(18, 0)), tz=ET).tz_convert("UTC")
@@ -199,8 +203,8 @@ def generate(symbol: str = "SYNES", start: str | dt.date = "2023-01-02", end: st
         for code, expiry, share in listed:
             basis = np.exp(CARRY * (expiry - day).days / 365.0)
             o, c = px(log_open, basis), px(log_close, basis)
-            h = np.maximum(np.maximum(o, c), px(np.maximum(log_open, log_close) + wick[0], basis))
-            l = np.minimum(np.minimum(o, c), px(np.minimum(log_open, log_close) - wick[1], basis))
+            h = np.maximum(np.maximum(o, c), px(log_high, basis))
+            l = np.minimum(np.minimum(o, c), px(log_low, basis))
             v = np.maximum(1, np.round(volume * share)).astype("int64")
             parts.append(pd.DataFrame({"ts": ts, "session": day, "symbol": symbol, "contract": code,
                                        "open": o, "high": h, "low": l, "close": c, "volume": v}))

@@ -33,7 +33,9 @@ research easy to get wrong:
 - session-open gaps, larger after a weekend;
 - quarterly contracts with a carry basis, so the front-contract series jumps at each roll and has to be adjusted;
 - two instruments that share a market factor;
-- prices on a tick grid, and volume that follows the volatility pattern.
+- prices on a tick grid, and volume that follows the volatility pattern;
+- highs and lows drawn as the extremes of a continuous path between open and close, so a resting order that is touched
+  inside a bar is filled at a fair price (tested: market, stop and limit entries all earn nothing before costs).
 
 It has no edge by construction: returns do not depend on anything a strategy could know in advance. A strategy that
 "works" on it is overfitted, which makes it a useful negative control for every check in this workbench.
@@ -104,14 +106,113 @@ shifts earlier bars by difference or by ratio. It keeps an `adjustment` column s
 
 Not yet: a download command for your own vendor key, and holiday calendars in the session checks.
 
+### Backtest with one set of fill rules
+
+```bash
+fwb backtest --data data/synthetic/SYNES_1m.csv.gz --strategy orb --check-causal
+```
+
+```
+orb {'range_minutes': 15, 'entry_until': '11:00', 'target_r': 1.5, 'min_range_ticks': 8, 'tick': None}
+costs: 2 per side, 1 tick(s) on market and stop-entry fills, 1 on stop exits
+  trades                      509
+  sessions                    520
+  net                         -3,298.50
+  gross                       9,112.50
+  slippage                    10,375.00
+  commission                  2,036.00
+  win rate                    43.6%
+  average trade               -6.48
+  profit factor               0.99
+  Sharpe (daily, annualised)  -0.10
+  max drawdown                39,936.75
+  exits: stop 271, target 188, flat 50
+  lookahead test: passed
+```
+
+That is an opening range breakout on two years of the synthetic tape, which has no edge: the gross figure is noise and
+the costs are real. A result like this is what an honest engine should show on random data.
+
+A strategy only turns bars into **orders**. One simulator turns orders into trades, so every strategy is measured the
+same way and the optimistic assumptions have one place to hide. The rules, in full in
+[`engine.py`](src/futures_workbench/engine.py):
+
+- An order placed on a bar is live from the next bar. Nothing fills on the bar that produced the signal.
+- Market and stop entries pay slippage. A stop fills at its price, or at the open when a bar opens beyond it.
+- A limit, and a profit target, fills only when price trades **through** it by a tick. A touch is not a fill.
+- When one bar reaches both the stop and the target, the stop is taken.
+- On the bar where a stop or limit entry fills, the stop counts and the target is never credited.
+- Positions are closed by a flat time (default 16:55 ET) and before a contract change.
+- A trade still open when the data ends is dropped and reported, not marked to market.
+
+Costs are separate and explicit: commission per side, and slippage in ticks by fill type. `CostModel().stressed(1)` adds a
+tick to every market and stop fill; rerun a result with it before believing it.
+
+#### Write a strategy
+
+```python
+from dataclasses import dataclass
+import numpy as np
+from futures_workbench import data, engine, strategies
+
+@dataclass
+class FadeTheOpen:
+    """Example only: at 10:00 ET, trade against the move since 09:30."""
+    stop_ticks: int = 30
+    name: str = "fade_the_open"
+
+    @property
+    def params(self):
+        return {"stop_ticks": self.stop_ticks}
+
+    def orders(self, bars):
+        minute = strategies.et_minute(bars)                 # 09:30 = 570
+        day = bars["session"].to_numpy()
+        open_ = bars["open"].to_numpy()
+        rows = []
+        for b in np.flatnonzero(minute == 599):             # the bar that closes at 10:00
+            first = b - 29
+            if first < 0 or day[first] != day[b] or minute[first] != 570:
+                continue
+            move = bars["close"].iat[b] - open_[first]
+            if move:
+                rows.append({"bar": int(b), "side": -int(np.sign(move)), "stop_ticks": float(self.stop_ticks), "target_ticks": 60.0})
+        return engine.make_orders(rows)
+
+bars = data.load("data/synthetic/SYNES_1m.csv.gz")
+result = strategies.run(FadeTheOpen(), bars)
+print(result.metrics())
+print(strategies.check_causal(FadeTheOpen(), bars))        # [] = no lookahead found
+```
+
+An order is a row: `bar` (the signal bar), `side`, and optionally `type` (market, stop, limit), `price`, `valid_bars`,
+`stop` / `target` (prices) or `stop_ticks` / `target_ticks`, `max_bars`, and `oco` for alternatives.
+
+#### The lookahead test
+
+`check_causal` picks orders the strategy placed, hides every bar after each order's signal bar, and runs the strategy
+again. An order that changes or disappears was using data it could not have had. The test suite includes two cheating
+strategies, one obvious (it reads the day's close) and one subtle (a centred moving average), and both are caught.
+Passing does not prove a strategy is clean. Failing proves it is not.
+
+#### Example strategies
+
+| Name | What it shows |
+|---|---|
+| `orb` | Opening range breakout: stop entries, an OCO pair, order expiry |
+| `sma_cross` | Moving-average crossover: market entries, tick stops and targets, indicators across rolls |
+| `donchian` | Daily channel breakout: levels carried across sessions and rolls, volatility-sized stops |
+
+They are textbook examples of the interface. None is claimed to be profitable.
+
 ## Roadmap
 
 | Phase | Part | State |
 |---|---|---|
 | 1 | Repository, private-material scan in CI, synthetic data generator | done |
 | 2 | Data layer: importers for your own CSV, NinjaTrader and Databento files, roll adjustment, data checks | done (vendor download command still to come) |
-| 3 | Strategy interface, fill simulator and cost model, three textbook example strategies | next |
-| 4 | Trial ledger, pre-registration, sealed holdout, overfitting checks (deflated Sharpe, PBO, SPA, permutation nulls) | planned |
+| 3 | Strategy interface, fill simulator and cost model, three textbook example strategies | done |
+| 4 | Trial ledger, pre-registration, sealed holdout, overfitting checks (deflated Sharpe, PBO, SPA, permutation nulls) | next |
 | 5 | Portfolio builder and tear sheets | planned |
 | 6 | Prop account simulator with dated, sourced rule sets and a size sweep | planned |
 | 7 | Browser UI on the engine, and a read-only demo on synthetic data | planned |
