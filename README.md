@@ -9,7 +9,14 @@ It runs on your own machine. Nothing leaves it.
 > **Status: 0.1, early.** Everything described below is tested and usable. It is young software: read the fill rules
 > before trusting a number, and check results against a tool you already trust.
 
-**[Demo on synthetic data](docs/demo)** · [Writing a strategy](docs/writing-a-strategy.md) · [Rule sets](docs/rule-sets.md) · [Changelog](CHANGELOG.md)
+**[Demo on synthetic data](https://samuelpasquale.github.io/demo/)** · [Writing a strategy](docs/writing-a-strategy.md) · [Rule sets](docs/rule-sets.md) · [Changelog](CHANGELOG.md)
+
+Two short notes explain the ideas behind it, each with a script that reproduces its numbers:
+
+- [The best of 32 backtests on noise](https://samuelpasquale.github.io/notes/best-of-n/): why the trial count belongs in
+  the statistics, run with this package.
+- [Where was the high?](https://samuelpasquale.github.io/notes/bar-extremes/): how the synthetic generator draws a bar's
+  high and low without inventing an edge.
 
 ## Install
 
