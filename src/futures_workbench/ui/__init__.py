@@ -161,6 +161,15 @@ class Workbench:
             frames, sizes = self.ws.book(req.get("items"), req.get("start"), req.get("end"))
         return {"html": tearsheet.render_portfolio(portfolio.combine({k: d["net"] for k, d in frames.items()}, sizes), str(req.get("title") or "Portfolio")[:80])}
 
+    def tearsheet(self, req: dict) -> dict:
+        """The tear sheet of one saved result, whichever program its trades came from."""
+        key = str(req.get("key", ""))
+        with self._lock:
+            daily = self.ws.daily(key)
+            meta = next(r for r in self.ws.results() if r["key"] == key)
+        about = {"backtest": f"Strategy {meta.get('strategy')}, trial {meta.get('trial')}, costs {meta.get('costs')}.", "sample": f"Sample data: {meta.get('source')}."}
+        return {"html": tearsheet.render_daily(daily["net"], key, about.get(meta["kind"], f"Loaded from {meta.get('source')}."), meta.get("trades"))}
+
     def save_portfolio(self, req: dict) -> dict:
         with self._lock:
             self.ws.save_portfolio(req.get("name", ""), req.get("items"))
@@ -315,7 +324,7 @@ class Workbench:
 # ------------------------------------------------------------------------------------------------------- server
 def _handler(bench: Workbench):
     gets = {"/api/info": lambda q: bench.info(), "/api/ledger": lambda q: bench.ledger(), "/api/daily": bench.daily}
-    posts = {"/api/run": bench.run, "/api/save_run": bench.save_run, "/api/account": bench.simulate_account, "/api/report": bench.report, "/api/preview": bench.preview,
+    posts = {"/api/run": bench.run, "/api/save_run": bench.save_run, "/api/account": bench.simulate_account, "/api/report": bench.report, "/api/tearsheet": bench.tearsheet, "/api/preview": bench.preview,
              "/api/add": bench.add, "/api/remove": bench.remove, "/api/sample": bench.make_sample,
              "/api/portfolio/save": bench.save_portfolio, "/api/portfolio/delete": bench.delete_portfolio}
 
@@ -410,11 +419,15 @@ def serve(workspace: str = "workspace", data_dir: str | None = None, ledger_path
 
 
 # --------------------------------------------------------------------------------------------------------- demo
+def _slug(name: str) -> str:
+    return "".join(c if c.isalnum() else "_" for c in name.lower()) + ".html"
+
+
 def build_demo(out_dir: str, start: str = "2022-01-03", end: str = "2023-12-29", seed: int = 7, paths: int = 500) -> list[str]:
     """Writes a read-only copy of the page: the sample portfolio, and each example strategy at its default parameters on
     SYNTHETIC data. Portfolios can be rebuilt and resized in it, since that happens in the page. Returns the files written."""
     os.makedirs(out_dir, exist_ok=True)
-    written, runs, daily, accounts = [], {}, {}, {}
+    written, runs, daily, accounts, sheets, backtests = [], {}, {}, {}, {}, {}
     with tempfile.TemporaryDirectory() as tmp:
         for symbol in sorted(synth.SPECS):
             synth.write(synth.generate(symbol, start, end, seed), os.path.join(tmp, f"{symbol}_1m.csv.gz"))
@@ -429,19 +442,26 @@ def build_demo(out_dir: str, start: str = "2022-01-03", end: str = "2023-12-29",
                 written.append(sheet)
                 runs[f"{dataset}|{name}"] = {**out, "tearsheet_file": sheet}
                 if out["metrics"]["trades"]:
-                    bench.save_run({"trial": out["trial"], "name": f"{name} {symbol}"})
+                    backtests[bench.save_run({"trial": out["trial"], "name": f"{name} {symbol}"})["key"]] = sheet
                     accounts[f"trial {out['trial']}"] = {r: bench.simulate_account({"trial": out["trial"], "rules": r}) for r in account.EXAMPLES}
         bench.make_sample({"kind": "results"})
         for p in bench.ws.portfolios():
             accounts[p["name"]] = {r: bench.simulate_account({"items": p["items"], "rules": r}) for r in account.EXAMPLES}
+            sheets[f"portfolio {p['name']}"] = (_slug(p["name"]), bench.report({"items": p["items"], "title": f"{p['name']} (random trades with a profit built in)"})["html"])
         for r in bench.ws.results():
+            if r["kind"] != "backtest":                      # a backtest already has its own, fuller tear sheet
+                sheets[r["key"]] = (_slug(f"result {r['key']}"), bench.tearsheet({"key": r["key"]})["html"])
             d = _days_json(bench.ws.daily(r["key"]))
             daily[r["key"]] = {"dates": d["dates"], "net": [round(v) for v in d["net"]]}
         info = bench.info()
         info.update({"mode": "demo", "ledger": "demo", "workspace": ""})
-        demo = {"info": info, "runs": runs, "ledger": bench.ledger(), "accounts": accounts, "daily": daily,
+        demo = {"info": info, "runs": runs, "ledger": bench.ledger(), "accounts": accounts, "daily": daily, "sheets": {**backtests, **{k: v[0] for k, v in sheets.items()}},
                 "note": f"The bars are SYNTHETIC ({start} to {end}, seed {seed}) and the sample results are random trades with a profit built in. "
                         "Nothing here is market data or the result of a real strategy."}
+    for name, text in sheets.values():
+        with open(os.path.join(out_dir, name), "w", encoding="utf-8") as f:
+            f.write(text)
+        written.append(name)
     # results that share a calendar share one copy of it
     calendars = []
     for d in demo["daily"].values():

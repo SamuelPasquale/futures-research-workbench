@@ -56,6 +56,10 @@ def test_run_to_saved_result_to_portfolio_to_account(bench):
     double = bench.simulate_account({"items": [{"key": key, "size": 2}], "rules": "example_50k_eod", "sizes": "1", "months": 6})["rows"][0]
     assert {**double, "size": 2.0} == book["rows"][1]
     assert "sma SYNES" in bench.report({"items": items, "title": "<b>"})["html"] and "<b></h1>" not in bench.report({"items": items, "title": "<b>"})["html"]
+    sheet = bench.tearsheet({"key": "sma SYNES"})["html"]
+    assert "Monthly net" in sheet and "Strategy sma_cross, trial" in sheet
+    with pytest.raises(ValueError):
+        bench.tearsheet({"key": "../trials"})
     with pytest.raises(ValueError, match="already exists"):
         bench.save_run({"trial": out["trial"], "name": "sma SYNES"})
 
@@ -160,7 +164,7 @@ def test_server_answers_this_page_only(bench):
 
 def test_demo_is_static_synthetic_and_self_contained(tmp_path):
     files = ui.build_demo(str(tmp_path), start="2022-01-03", end="2022-02-28", paths=5)
-    assert "index.html" in files and len(files) == 7
+    assert "index.html" in files and len(files) == 13 and "sample_portfolio.html" in files     # the page, 6 backtests, 5 sample results, 1 portfolio
     page = (tmp_path / "index.html").read_text()
     assert "SYNTHETIC" in page and '"mode":"demo"' in page and "https://" not in page and str(tmp_path) not in page
     assert page.replace("http://www.w3.org/2000/svg", "").count("http://") == 0

@@ -180,7 +180,7 @@ function periodCard(w, note) {
   function custom() { if (a.value && z.value && a.value <= z.value) { S.range = 'custom'; S.start = a.value; S.end = z.value; keep(); drawPortfolio(); } }
   a.addEventListener('change', custom); z.addEventListener('change', custom);
   return el('div', {}, el('div', { class: 'row' }, el('span', { class: 'lbl', style: 'margin:0', text: 'Period' }), select([['common', 'Covered by every result'], ['all', 'Full period'], ['custom', 'Dates']], S.range, function (v) { S.range = v; S.start = w[0]; S.end = w[1]; keep(); drawPortfolio(); }, 'Period'), a, z,
-    el('span', { style: 'margin-left:auto' }), !DEMO && btn('Download report', function () { api('/api/report', { items: items(), start: w[0], end: w[1], title: S.name || 'Portfolio' }).then(function (r) { download((S.name || 'portfolio') + '.html', r.html, 'text/html'); }).catch(fail); }, 'small'), btn('Prop account', function () { S.source = 'portfolio'; location.hash = 'account'; }, 'small primary')), note && el('p', { class: 'hint', style: 'margin:8px 0 0', text: note }));
+    el('span', { style: 'margin-left:auto' }), (!DEMO || (S.name && matches(current()) && DEMO.sheets['portfolio ' + S.name])) && btn('Tear sheet', function () { if (DEMO) return showSheet(S.name, null, DEMO.sheets['portfolio ' + S.name]); api('/api/report', { items: items(), start: w[0], end: w[1], title: S.name || 'Portfolio' }).then(function (r) { showSheet(S.name || 'Portfolio', r.html); }).catch(fail); }, 'small'), btn('Prop account', function () { S.source = 'portfolio'; location.hash = 'account'; }, 'small primary')), note && el('p', { class: 'hint', style: 'margin:8px 0 0', text: note }));
 }
 function equityCard(b) {
   var box = el('div'), all = [{ key: ' total', name: 'Portfolio', color: 'var(--ink)', values: FWB.cumulative(b.total), width: 2.5 }];
@@ -300,7 +300,7 @@ function viewLibrary(host) {
       block('Bar data', 'One-minute price bars from NinjaTrader, Databento or a CSV file.', 'data', 'Load bar data', ['File', '~'], info.datasets.map(function (d) { return [d, info.own_datasets.indexOf(d) >= 0 ? remove('data', d) : '']; }), 'No bar data yet.', !made && btn('Make synthetic bars', function () { sample('data'); }, 'small')),
       block('Strategies', 'Python files with a class that turns bars into orders.', 'strategies', 'Load a strategy file', ['Strategy', '~File', '~'], rows, '')),
     block('Saved results', 'Backtests saved from the Backtest page, and trade lists from other programs. These are the building blocks of a portfolio.', 'results', 'Load a trade list', ['Result', '~Source', '~Period', 'Trades', 'Net at size 1', '~'], info.results.map(function (r) {
-      return [el('span', {}, r.key, ' ', r.kind === 'sample' && chip('sample', 'warn'), r.lookahead_failed && chip('failed lookahead test', 'bad'), !r.intraday && chip('closed profit only')), r.kind === 'backtest' ? r.strategy + ', trial ' + r.trial : r.kind === 'sample' ? 'random trades' : r.source, r.first + ' to ' + r.last, r.trades.toLocaleString(), money(r.net), remove('results', r.key)]; }), 'No saved results yet.', !info.results.some(function (r) { return r.kind === 'sample'; }) && btn('Use sample results', function () { sample('results'); }, 'small')),
+      return [el('span', {}, r.key, ' ', r.kind === 'sample' && chip('sample', 'warn'), r.lookahead_failed && chip('failed lookahead test', 'bad'), !r.intraday && chip('closed profit only')), r.kind === 'backtest' ? r.strategy + ', trial ' + r.trial : r.kind === 'sample' ? 'random trades' : r.source, r.first + ' to ' + r.last, r.trades.toLocaleString(), money(r.net), el('span', { style: 'white-space:nowrap' }, btn('Tear sheet', function () { openSheet(r.key); }, 'link'), ' ', remove('results', r.key))]; }), 'No saved results yet.', !info.results.some(function (r) { return r.kind === 'sample'; }) && btn('Use sample results', function () { sample('results'); }, 'small')),
     block('Prop account rules', 'The built-in sets are examples. The rules of a real firm are entered by you, with the date and source.', 'rules', 'Load a rule set', ['Rule set', '~As of', 'Maximum loss', 'Profit target', '~'], Object.keys(info.rules).map(function (n) { var r = info.rules[n], ex = info.example_rules.indexOf(n) >= 0; return [el('span', {}, n, ' ', ex && chip('example', 'warn')), r.as_of, money(r.max_drawdown), money(r.profit_target), ex ? '' : remove('rules', n)]; }), '')));
 }
 
@@ -317,6 +317,12 @@ function viewLedger(host) {
 
 /* ---- dialogs */
 function dialog() { var d = $('dialog'); put.apply(null, [d].concat(Array.prototype.slice.call(arguments))); if (!d.open) d.showModal(); return d; }
+function showSheet(name, html, file) {
+  var f = el('iframe', { title: 'Tear sheet of ' + name, sandbox: 'allow-scripts allow-popups' }); if (file) f.src = file; else f.srcdoc = html;
+  var d = dialog(el('div', { class: 'row', style: 'margin-bottom:10px' }, el('h2', { id: 'dlgtitle', style: 'margin:0', text: 'Tear sheet' }), el('span', { style: 'margin-left:auto' }), !file && btn('Download', function () { download(name + '.html', html, 'text/html'); }, 'small primary'), btn('Close', closeDialog, 'small')), f);
+  d.classList.add('sheet'); d.addEventListener('close', function () { d.classList.remove('sheet'); }, { once: true });
+}
+function openSheet(key) { if (DEMO) return showSheet(key, null, DEMO.sheets[key]); api('/api/tearsheet', { key: key }).then(function (r) { showSheet(key, r.html); }).catch(fail); }
 function closeDialog() { $('dialog').close(); }
 function confirmBox(title, text, label, fn) { dialog(el('h2', { id: 'dlgtitle', text: title }), hint(text), el('div', { class: 'actions' }, btn('Cancel', closeDialog), btn(label, function () { closeDialog(); fn().catch(fail); }, 'primary'))); }
 function download(name, text, type) { var u = URL.createObjectURL(new Blob([text], { type: type })), a = el('a', { href: u, download: name }); document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 2000); }

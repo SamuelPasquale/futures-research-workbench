@@ -76,16 +76,34 @@ def test_monthly_table():
     assert m["Year"].sum() == 300
 
 
+def test_yearly_and_drawdown_tables():
+    d = pd.Series([5.0, -3, -4, 8, -1, 2, -6], index=pd.Index(pd.to_datetime(["2023-12-26", "2023-12-27", "2023-12-28", "2023-12-29", "2024-01-02", "2024-01-03", "2024-01-04"]).date))
+    y = tearsheet.yearly_table(d)
+    assert list(y["year"]) == ["2023", "2024"] and list(y["net"]) == [6, -5] and list(y["max_drawdown"]) == [7, 6] and y["winning_days"].iloc[0] == 0.5
+    t = tearsheet.drawdown_table(d)
+    assert t.values.tolist() == [["2023-12-27", "2023-12-28", "2023-12-29", 7, 2], ["2024-01-04", "2024-01-04", "not yet", 6, 1], ["2024-01-02", "2024-01-02", "2024-01-03", 1, 1]]
+    assert t["depth"].iloc[0] == portfolio.max_drawdown(d) and tearsheet.drawdown_table(days(np.ones(5))).empty
+
+
+def test_tear_sheet_from_daily_results_only():
+    d = days(np.random.default_rng(1).normal(5, 100, 400))
+    page = tearsheet.render_daily(d, "<b>Mine</b>", "From a trade list.", trades=321)
+    assert "&lt;b&gt;Mine" in page and "<b>Mine" not in page and "321" in page and f"{d.sum():,.0f}" in page and page.count("<svg") >= 5
+    assert "nan" not in page.lower().replace("financ", "") and "No trades" in tearsheet.render_daily(d * 0)
+    for odd in (days([-5.0, -1]), days([0.0, 3]), days([1e-3, -1e-3, 0])):       # very short or one-sided histories
+        assert "<svg" in tearsheet.render_daily(odd)
+
+
 def test_tear_sheets_render(results, tmp_path):
     r = results["orb"]
     study = research.Study(str(tmp_path / "l.jsonl"))
     page = tearsheet.render(r, card_text=research.card_text(study.report(r, "orb")))
-    assert page.startswith("<!DOCTYPE html>") and page.count("<svg") == 2 and "Report card" in page and "Where the money went" in page
+    assert page.startswith("<!DOCTYPE html>") and page.count("<svg") >= 5 and "Report card" in page and "<h2>Costs</h2>" in page and "Largest drawdowns" in page
     assert "http://" not in page and "https://" not in page and "<script src" not in page       # self-contained
     assert f"{r.metrics()['net']:,.0f}" in page and "polyline" in page
     book = portfolio.combine(results, {"sma_cross": 2})
     page = tearsheet.render_portfolio(book, "Three examples")
-    assert page.count("<svg") == 3 and "Correlation of daily P&amp;L" in page and "sma_cross x2" in page and "var(--s3)" in page
+    assert page.count("<svg") >= 5 and "Correlation of daily P&amp;L" in page and "sma_cross x2" in page and "var(--s3)" in page
     empty = strategies.run(examples.OpeningRangeBreakout(min_range_ticks=10 ** 6), synth.generate("SYNES", "2023-01-02", "2023-01-06"))
     assert "No trades" in tearsheet.render(empty)
     hostile = tearsheet.render(r, title="<script>alert(1)</script>")

@@ -1,16 +1,30 @@
 # futures-research-workbench
 
-A Python workbench for backtesting and evaluating systematic futures strategies on a local machine. It includes a backtest engine with
-documented fill and cost rules, a ledger that records every variation tested, overfitting statistics that use that count, portfolio
-reports, and a simulator that applies prop firm account rules to the results.
+Open source application for backtesting and validating futures trading strategies, individually or combined into a portfolio. It runs in
+the browser on your own computer, and your data and strategies stay on that computer.
 
-Most misleading backtests come from missing costs, lookahead, or selecting the best of many variations. The workbench is designed to
-prevent or measure each of these. All data stays on your machine.
+![The portfolio page, with sample results](docs/ui_portfolio.png)
+
+## What you can do with it
+
+- **Backtest a strategy:** Load your own price data and strategy file, set the parameters and costs, and review the trades, equity curve,
+  drawdown and other metrics. Three textbook strategies and synthetic price data are included, so that it can be tried without either.
+- **Validate the result:** Test the strategy for lookahead, keep a holdout period separate, and correct the statistics for the number of
+  variations you have tried.
+- **Build a portfolio:** Combine backtests with trade lists from NinjaTrader or another program, set the size of each strategy, and compare
+  the net profit, Sharpe ratio, drawdown, correlations and contribution of each strategy as the sizes change.
+- **Simulate prop accounts:** Run a strategy or a portfolio through the evaluation and funded stages of a prop firm account, using rules
+  that you enter. The results include how often the evaluation is passed, how often a payout is reached, how long both take, and the cash
+  left after fees at each position size.
+- **Generate tear sheets:** Create a report for any strategy, trade list or portfolio as a single HTML file that can be opened, printed or
+  shared without the software.
+
+The same features are available as commands and as a Python package.
+
+**[Demo on synthetic data](https://samuelpasquale.github.io/demo/)** · [Writing a strategy](docs/writing-a-strategy.md) · [Rule sets](docs/rule-sets.md) · [Changelog](CHANGELOG.md)
 
 > **Status: 0.2, early.** All features described below are working and tested. Review the fill rules before relying on a result, and
 > compare it to a tool you already trust.
-
-**[Demo on synthetic data](https://samuelpasquale.github.io/demo/)** · [Writing a strategy](docs/writing-a-strategy.md) · [Rule sets](docs/rule-sets.md) · [Changelog](CHANGELOG.md)
 
 Two research notes cover the main ideas, each with a script that reproduces its results:
 
@@ -37,7 +51,26 @@ pip install -e ".[dev]"
 
 Optional extras include `[parquet]` for Parquet bar tables and `[databento]` for DBN files from your own Databento account.
 
-## Five-minute tour
+## Getting started
+
+```bash
+fwb ui    # opens http://127.0.0.1:8765/ in your browser
+```
+
+1. **Look around:** On the Portfolio page, select **Use sample results** to load five made-up results and a portfolio of them. Change the
+   sizes, then open the tear sheet.
+2. **Run a backtest:** On the Library page, select **Make synthetic bars**. Then run one of the example strategies on the Backtest page and
+   save the result.
+3. **Use your own files:** Load price data, a strategy file or a trade list from the Library page. [Writing a strategy](docs/writing-a-strategy.md)
+   explains the format of a strategy file, which is a short Python class.
+4. **Simulate an account:** On the Prop account page, choose a rule set and run the simulation for the portfolio or the last backtest.
+
+![Tear sheet of an example strategy on synthetic data](docs/tearsheet_orb.png)
+
+This is part of the tear sheet of the opening range breakout example. The price data is random and has no edge, so the strategy loses money
+after costs, which is the expected result.
+
+## Command line tour
 
 ```bash
 fwb synth                                                     # synthetic 1-minute bars: no market data needed
@@ -356,11 +389,17 @@ Trade lists from other tools can be included as well. `load_trades` reads a Ninj
 Export) or any CSV with an exit time and a profit column. These trades keep the fills from the original tool.
 
 Tear sheets are single HTML files with no outside scripts, fonts or data. They work offline, support light and dark mode, and can be
-attached to an email.
+printed or attached to an email. They can be opened from the browser UI, or written with `--tearsheet` and `--out` as shown above.
 
-![Tear sheet of one strategy](docs/tearsheet_orb.png)
+| Tear sheet | Contents |
+|---|---|
+| All | Headline metrics, equity curve, drawdown, monthly and yearly results, rolling Sharpe ratio, distribution of daily P&L, results by weekday, and the largest drawdowns with their length |
+| Backtest | Adds the distribution of trades, results by entry hour, costs, exits, long and short trades, and the report card with the overfitting statistics |
+| Portfolio | Adds the equity curve, metrics and contribution of each strategy, and the correlations between them |
 
-![Tear sheet of a portfolio](docs/tearsheet_book.png)
+![Tear sheet of a portfolio of sample results](docs/tearsheet_book.png)
+
+(The portfolio in this image is made of the included sample results, which are random trades with a profit built in.)
 
 ### Prop account simulator
 
@@ -432,21 +471,19 @@ The same engine, statistics, portfolio reports and account simulator are availab
 fwb ui    # opens http://127.0.0.1:8765/
 ```
 
-![The portfolio page, with sample results](docs/ui_portfolio.png)
-
 - **Portfolio:** Select saved results, set the size of each one, and the equity curve, drawdown, monthly table, correlations and
-  contribution of each result update immediately. Portfolios can be saved by name and downloaded as a report.
+  contribution of each result update immediately. Portfolios can be saved by name and opened as a tear sheet.
 - **Backtest:** Runs a strategy with your parameters and costs, tests it for lookahead, and saves the result for use in a portfolio.
 - **Prop account:** Runs the portfolio or the last backtest through a rule set at several sizes, and shows which sizes stay within the
   chance of a net loss that you set.
 - **Library:** Loads bar data (CSV, NinjaTrader, Databento), strategy files, trade lists from other programs and rule sets. Each file is
-  previewed and checked before it is added.
+  previewed and checked before it is added. Every saved result has a tear sheet.
 - **Trial ledger:** Every run from the page is recorded, the same as with `fwb sweep`, and is included in the report card of each result.
   The mix and sizes of a portfolio are not counted as trials.
 
 ![The prop account page, with sample results and an illustrative rule set](docs/ui_account.png)
 
-The portfolio in these images is made of the sample results included with the software. They are random trades with a profit built in, so
+The portfolio in the images of the page is made of the sample results included with the software. They are random trades with a profit built in, so
 that the page has something to display, and are not backtests of any strategy.
 
 Everything that is loaded or saved goes into one folder, `workspace` by default (`--workspace` selects another one). It contains your
