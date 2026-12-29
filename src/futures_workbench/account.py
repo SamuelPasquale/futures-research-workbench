@@ -88,7 +88,7 @@ class RuleSet:
 
     @staticmethod
     def load(path: str) -> "RuleSet":
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8-sig") as f:
             return RuleSet.from_dict(json.load(f))
 
 
@@ -115,17 +115,17 @@ def from_trades(path: str, tz: str = "UTC") -> pd.DataFrame:
     excursions, so intraday limits are tested properly; any other list (see portfolio.load_trades) gives net P&L only,
     and a day's low is then taken as its close, which flatters intraday rules. Weekdays without a trade count as flat
     days, so durations are in trading days."""
-    from . import portfolio
-    head = pd.read_csv(path, nrows=0).columns
+    from . import data, portfolio
+    head = data.read_table(path, nrows=0).columns
     if {"exit_session", "net", "mae", "mfe", "slippage", "commission"} <= set(head):
-        t = pd.read_csv(path)
+        t = data.read_table(path)
         t["exit_session"] = pd.to_datetime(t["exit_session"]).dt.date
         frame = _extremes(t, sorted(set(t["exit_session"])))
     else:
         net = portfolio.load_trades(path, tz)
         frame = pd.DataFrame(_days(net), index=pd.to_datetime(pd.Index(net.index)).date, columns=["net", "low", "high"])
     if not len(frame):
-        raise ValueError(f"{path}: no trades")
+        raise ValueError(f"{os.path.basename(path)}: no trades")
     days = pd.bdate_range(min(frame.index), max(frame.index)).date
     return frame.reindex(frame.index.union(days), fill_value=0.0).rename_axis("session")
 

@@ -11,3 +11,5 @@ data/
 *.parquet
 *.dbn
 *.dbn.zst
+# the browser page's workspace: your data, strategies and results
+workspace/

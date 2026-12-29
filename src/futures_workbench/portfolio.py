@@ -5,6 +5,7 @@ can be valuable (it does not). The unit that matters is the account's daily P&L,
 """
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass
 
@@ -31,12 +32,12 @@ def load_trades(path: str, tz: str = "UTC") -> pd.Series:
     Reads a NinjaTrader Strategy Analyzer export (Trades tab > right click > Export: columns "Exit time", "Profit") or
     any CSV with an exit time column (exit_time, exit time, exit_ts, close time, time) and a P&L column (net, pnl,
     profit, profit/loss). tz is the time zone of the times when they carry no offset. Returns net P&L per session."""
-    raw = pd.read_csv(path, sep=None, engine="python")
+    raw = _data.read_table(path, sep=None, engine="python")
     lower = {str(c).strip().lower(): c for c in raw.columns}
     tcol = next((lower[k] for k in ("exit_ts", "exit_time", "exit time", "close time", "time") if k in lower), None)
     pcol = next((lower[k] for k in ("net", "pnl", "profit", "profit/loss", "net profit") if k in lower), None)
     if tcol is None or pcol is None:
-        raise ValueError(f"{path}: need an exit time column and a profit column; found {list(raw.columns)}")
+        raise ValueError(f"{os.path.basename(path)}: need an exit time column and a profit column; found {list(raw.columns)}")
     t = pd.to_datetime(raw[tcol])
     t = t.dt.tz_convert("UTC") if t.dt.tz is not None else t.dt.tz_localize(tz, ambiguous=True, nonexistent="shift_forward").dt.tz_convert("UTC")
     daily = _money(raw[pcol]).groupby(_data.session_date(t).to_numpy()).sum()

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.0
+
+- **Portfolio page:** The browser UI combines saved results into a portfolio, with a size for each one. The equity curve, drawdown, monthly
+  table, correlations and contributions are recalculated when a size changes. Portfolios can be saved.
+- **Tear sheets:** Added yearly results, a shaded monthly table, rolling Sharpe ratio, distributions, results by weekday and entry hour, and
+  the largest drawdowns. Any saved result, trade list or portfolio can now be opened as a tear sheet from the page.
+- **Loading files:** Bar data, strategy files, trade lists and rule sets can be loaded from the page. Each file is previewed and checked
+  before it is added.
+- **Prop account page:** The account simulator runs on a portfolio as well as a single backtest, compares sizes, and marks those above a
+  chosen chance of a net loss.
+- **Workspace:** Everything loaded or saved is stored in one folder, separate from the package (`fwb ui --workspace`).
+- **Backtest page:** Runs the lookahead test, supports your own strategies, and saves results.
+- **Sample results:** Random trades with a profit built in, for viewing the portfolio page before you have results of your own.
+- **Changed:** The trial ledger of `fwb ui` is now `trials.jsonl` in the workspace. Use `--ledger trials.jsonl` to continue an existing one.
+- **Fixed:** The server now also refuses requests that carry the address of another site.
+- **Fixed:** CSV files saved as "CSV UTF-8" by a spreadsheet can be loaded.
+
 ## 0.1.0
 
 Initial release.

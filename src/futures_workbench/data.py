@@ -98,6 +98,15 @@ def _localize(naive: pd.Series, tz: str) -> pd.Series:
     return naive.dt.tz_localize(tz, ambiguous=True, nonexistent="shift_forward").dt.tz_convert("UTC")
 
 
+def read_table(path: str, **options) -> pd.DataFrame:
+    """pandas.read_csv for files saved by other programs, including the "CSV UTF-8" of a spreadsheet, which starts with a
+    byte-order mark that would otherwise become part of the first column's name."""
+    try:
+        return pd.read_csv(path, encoding="utf-8-sig", **options)
+    except UnicodeDecodeError:
+        raise ValueError(f"{os.path.basename(path)}: not a UTF-8 text file; save it again as CSV with UTF-8 encoding") from None
+
+
 def import_csv(path: str, symbol: str, tz: str = "UTC", stamp: str = "start", bar_minutes: int = 1, contract: str = "") -> pd.DataFrame:
     """Reads a delimited text file of bars with a header row.
 
@@ -108,11 +117,11 @@ def import_csv(path: str, symbol: str, tz: str = "UTC", stamp: str = "start", ba
     """
     if stamp not in ("start", "end"):
         raise ValueError('stamp must be "start" or "end"')
-    raw = pd.read_csv(path, sep=None, engine="python")
+    raw = read_table(path, sep=None, engine="python")
     cols = {k: _pick(raw.columns, k) for k in ("ts", "open", "high", "low", "close", "volume")}
     missing = [k for k in ("ts", "open", "high", "low", "close") if cols[k] is None]
     if missing:
-        raise ValueError(f"{path}: no column for {missing}; found {list(raw.columns)}")
+        raise ValueError(f"{os.path.basename(path)}: no column for {missing}; found {list(raw.columns)}")
     lower = {str(c).strip().lower(): c for c in raw.columns}
     if "date" in lower and "time" in lower:
         text = raw[lower["date"]].astype(str) + " " + raw[lower["time"]].astype(str)
@@ -141,7 +150,7 @@ def import_ninjatrader(path: str, symbol: str | None = None, tz: str = "UTC", st
         symbol = name.split(" ")[0]
     if contract is None:
         contract = name.split(" ", 1)[1] if " " in name else ""
-    raw = pd.read_csv(path, sep=";", header=None, names=["t", "open", "high", "low", "close", "volume"], dtype={"t": str})
+    raw = read_table(path, sep=";", header=None, names=["t", "open", "high", "low", "close", "volume"], dtype={"t": str})
     ts = _localize(pd.to_datetime(raw["t"], format="%Y%m%d %H%M%S"), tz)
     if stamp == "end":
         ts = ts - pd.Timedelta(minutes=1)
@@ -159,7 +168,7 @@ def import_databento(path: str, symbol: str | None = None) -> pd.DataFrame:
             raise ImportError("reading .dbn files needs the databento package: pip install databento") from e
         raw = databento.DBNStore.from_file(path).to_df().reset_index()  # pragma: no cover
     else:
-        raw = pd.read_csv(path)
+        raw = read_table(path)
     if "ts_event" not in raw.columns:
         raise ValueError(f"{path}: no ts_event column; is this a Databento OHLCV file?")
     t = raw["ts_event"]
@@ -278,7 +287,7 @@ def check(bars: pd.DataFrame, tick: float | None = None, bar_minutes: int = 1) -
     break_mask = (mins >= 17 * 60) & (mins < 18 * 60)
     in_break = int(break_mask.sum())
     break_days = local[break_mask].dt.date.nunique() / max(1, local.dt.date.nunique())
-    weekend = int(((local.dt.dayofweek == 5) | ((local.dt.dayofweek == 6) & (mins < 18 * 60)) | ((local.dt.dayofweek == 4) & (mins >= 17 * 60))).sum())
+    weekend = int(((local.dt.day_of_week == 5) | ((local.dt.day_of_week == 6) & (mins < 18 * 60)) | ((local.dt.day_of_week == 4) & (mins >= 17 * 60))).sum())
     if in_break > 0.001 * n or weekend > 0.001 * n or break_days > 0.3:
         add("warning", "closed_hours", f"{in_break:,} bars in the 17:00 to 18:00 ET break and {weekend:,} on the weekend: the time zone or the bar stamp (start or end) is probably wrong")
     elif in_break or weekend:

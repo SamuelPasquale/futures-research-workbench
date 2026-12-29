@@ -172,7 +172,7 @@ def _account(args) -> int:
 
 def _ui(args) -> int:
     from . import ui
-    ui.serve(args.data, args.ledger, args.port, args.holdout_start, not args.no_browser)
+    ui.serve(args.workspace, args.data, args.ledger, args.port, args.holdout_start, not args.no_browser)
     return 0
 
 
@@ -263,8 +263,9 @@ def main(argv=None) -> int:
     a.add_argument("--tz", default="UTC", help="time zone of trade times that carry no offset (default UTC)")
     a.set_defaults(func=_account)
     u = sub.add_parser("ui", help="open the browser UI (served on this machine only)")
-    u.add_argument("--data", default=os.path.join("data", "synthetic"), help="folder of bar tables (default data/synthetic)")
-    u.add_argument("--ledger", default="trials.jsonl", help="trial ledger file; every run from the page is recorded here (default trials.jsonl)")
+    u.add_argument("--workspace", default="workspace", help="folder for everything loaded or saved in the page; created when missing (default workspace)")
+    u.add_argument("--data", default=os.path.join("data", "synthetic"), help="another folder of bar tables to list as well (default data/synthetic)")
+    u.add_argument("--ledger", help="trial ledger file; every run from the page is recorded here (default trials.jsonl in the workspace)")
     u.add_argument("--holdout-start", help="first date of the sealed holdout; the page sees only earlier sessions")
     u.add_argument("--port", type=int, default=8765)
     u.add_argument("--no-browser", action="store_true", help="do not open a browser window")

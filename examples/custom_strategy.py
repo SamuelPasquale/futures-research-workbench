@@ -45,9 +45,10 @@ class FirstHour:
         return engine.make_orders(rows)
 
 
+@dataclass
 class Cheat(FirstHour):
     """The same thing with a bug of the usual kind: it reads the session's last close. check_causal catches it."""
-    name = "first_hour_cheat"
+    name: str = "first_hour_cheat"
 
     def orders(self, bars: pd.DataFrame) -> pd.DataFrame:
         orders = super().orders(bars)
