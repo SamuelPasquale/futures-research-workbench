@@ -1,6 +1,6 @@
 # Writing a strategy
 
-A strategy can be any Python object, as long as it has these three things:
+A strategy is any Python object with the following members:
 
 | Member | What it is |
 |---|---|
@@ -8,33 +8,32 @@ A strategy can be any Python object, as long as it has these three things:
 | `params` | A dict of the parameters, recorded with every trial |
 | `orders(bars)` | A method that takes the bar table and returns an order table |
 
-There is no base class to inherit from and no event loop. `orders` gets the whole bar table at once and returns the orders it wants to
-send, along with the bar that triggered each one. The engine then turns those orders into trades using one set of fill rules,
-which are described in the README and in the docstring of `engine.simulate`.
+No base class or event loop is required. `orders` receives the whole bar table and returns the orders to send, along with the signal bar for
+each one. The engine converts them to trades under one set of fill rules, which are described in the README and in the docstring of
+`engine.simulate`.
 
-There is a complete example in [`examples/custom_strategy.py`](../examples/custom_strategy.py). The test suite runs it, so it
-should always work with the current version.
+A complete example is in [`examples/custom_strategy.py`](../examples/custom_strategy.py) and is run by the test suite.
 
 ## Avoiding lookahead
 
-An order on bar `b` can only use bars `0..b`. It can be filled from bar `b + 1` onward, which means the next bar's open for a market
-order, or a later bar that trades through the price for a stop or limit order.
+An order on bar `b` can only use bars `0..b`. It can fill from bar `b + 1` onward, at the next bar's open for a market order, or when a later
+bar trades through the price for a stop or limit order.
 
-It is easy to break this by accident in vectorized code. A `groupby(...).transform("max")` over the whole session will do it, and so
-will a centered rolling window or a `shift(-1)`. You should test for it like this:
+Vectorized code can easily break this rule. Common causes include a `groupby(...).transform("max")` over the whole session, a centered
+rolling window, and a `shift(-1)`. To test for it:
 
 ```python
 from futures_workbench import strategies
 problems = strategies.check_causal(MyStrategy(), bars)    # [] when clean
 ```
 
-`check_causal` hides every bar after an order's signal bar, runs the strategy again, and checks that the order is still there and has
-not changed. The example file includes a strategy that has this kind of bug on purpose, and the test catches it. Keep in mind that
-this only checks whether your orders depend on later bars. It can't tell you whether the strategy itself is any good.
+`check_causal` hides every bar after the signal bar, runs the strategy again, and confirms that the order is unchanged. The example file
+includes a strategy with a deliberate lookahead error, which the test detects. The test only evaluates whether orders depend on later
+bars, and not the quality of the strategy.
 
 ## The order table
 
-You can build it with `engine.make_orders`, from either a list of dicts or a dict of arrays.
+Created with `engine.make_orders`, from either a list of dicts or a dict of arrays.
 
 | Column | Meaning | Default |
 |---|---|---|
@@ -50,13 +49,13 @@ You can build it with `engine.make_orders`, from either a list of dicts or a dic
 | `oco` | Orders sharing an id of 0 or more are alternatives: when one fills, the others are cancelled | none |
 | `tag` | Free text carried through to the trade list | empty |
 
-Positions are closed at the flat time (16:55 US Eastern by default), and they are never held through a contract roll.
+Positions are closed at the flat time (16:55 US Eastern by default), and are never held through a contract roll.
 
 ## Helpers
 
 - `strategies.et_minute(bars)`: minute of the day in US Eastern time for each bar (09:30 is 570).
-- `strategies.signal_prices(bars)`: a back-adjusted copy of the bars, for indicators that look back across a roll. Use it to calculate the
-  indicator, but send your orders at the prices that were actually traded.
+- `strategies.signal_prices(bars)`: a back-adjusted copy of the bars, for indicators that look back across a roll. Orders must still
+  use the prices actually traded.
 - `engine.INSTRUMENTS[symbol]`: tick size and point value for the built-in symbols. For your own symbol, pass
   `instrument=engine.Instrument("XYZ", tick, point_value)` to `strategies.run`.
 
@@ -77,10 +76,9 @@ print(research.card_text(study.report(result)))                        # judged 
 final = study.open_holdout(MyStrategy(**sweep.best_params()), bars, note="one look")
 ```
 
-The ledger records each time you open the holdout. You should only do it once, because after you have looked at that data and gone
-back to change something, it isn't really a holdout anymore.
+The ledger records each time the holdout is opened. It should only be opened once, after the strategy is finalized.
 
-After that, you can see how the result would do in a prop account, using your own firm's rules (see [rule sets](rule-sets.md)):
+The result can then be run through a prop account simulation using your firm's rules (see [rule sets](rule-sets.md)):
 
 ```python
 rules = account.RuleSet.load("my_firm.json")

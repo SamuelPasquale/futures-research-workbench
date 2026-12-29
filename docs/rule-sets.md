@@ -1,25 +1,23 @@
 # Rule sets
 
-The prop account simulator reads a firm's rules from a file, so none of the rules are built into the code. The rule sets that come
-with the package are **only examples and are not the rules of any firm**.
+The prop account simulator reads all account rules from a file. The rule sets included with the package are **illustrative examples and are
+not the rules of any firm**.
 
-Firms change their rules often, and the details make a big difference. For example, you need to know when the trailing limit
-stops, whether hitting the daily limit ends the account or only the day, and what counts as a winning day. For that reason you
-should enter your firm's current rules yourself. You can start from a template:
+Firms change their rules often, and the details have a large effect on the result, including when the trailing limit stops, whether the
+daily limit ends the account or only the day, and what counts as a winning day. Enter your firm's current rules, starting from a template:
 
 ```bash
 fwb account --rules example_50k_eod --show-rules > my_firm.json
 ```
 
-Go through and edit every field. Set `as_of` to the date you read the rules and `source` to the page you read them on, so that you
-can check later which rules a result was based on. Then run:
+Edit every field. Set `as_of` to the date the rules were read and `source` to the page they came from, so that each result can be traced to
+the rules it used. Then run:
 
 ```bash
 fwb account --trades my_trades.csv --rules my_firm.json --sizes 1,2,3,5
 ```
 
-If you leave a field out, it will use its default. If the file has a field that the simulator doesn't recognize, you will get an
-error, so that a typo can't turn a rule off without you noticing.
+Missing fields use their default. Unknown fields cause an error, so that a typo cannot disable a rule.
 
 ## Fields
 
@@ -56,19 +54,18 @@ error, so that a typo can't turn a rule off without you noticing.
 
 - `static`: the limit stays at `account_size - max_drawdown`.
 - `trailing_eod`: at the end of each day, the limit moves up to the highest closing balance minus `max_drawdown`.
-- `trailing_intraday`: the limit follows the highest open equity reached during the day. A backtest knows the high and low of each
-  day but doesn't always know which came first, so the simulator assumes the worse case, which is that the high came first.
+- `trailing_intraday`: the limit follows the highest open equity reached during the day. If the order of the high and low
+  is unknown, the high is assumed to come first, which is the worse case.
 - `drawdown_lock`: a trailing limit stops moving up at `account_size + drawdown_lock`. If this is `null`, it never stops.
 
-The account is lost when the lowest point of the day reaches the limit. If the trade list includes the worst open loss of each
-trade, the simulator uses it to find the intraday lows (this works with `fwb backtest --trades` or
-`account.daily_extremes(result)`). A trade list that only has closed profit can't show those lows, so intraday rules will look
-easier than they really are.
+The account is lost when the lowest point of the day reaches the limit. Intraday lows are calculated from the worst open loss of each trade
+when the trade list includes it (`fwb backtest --trades`, or `account.daily_extremes(result)`). Trade lists with closed profit only do not
+include these lows, which understates the effect of intraday rules.
 
 ## What the simulation assumes
 
-- Each simulated future is built from blocks of consecutive days out of the strategy's own history. This keeps short runs of good and
-  bad days together, but it also assumes that the future will look like the backtest, which is a generous assumption.
-- If an evaluation fails, a new one is bought the next day. If a funded account is lost, it starts over with a new evaluation.
-- Payouts are taken as soon as the rules allow, but never so large that the balance would end up on the loss limit.
-- It does not model rules about news, position size or holding times, scaling plans, taxes, or anything a firm decides case by case.
+- Future results are resampled in blocks of consecutive days from the strategy's own history. This preserves short runs of good and bad days,
+  but assumes that the future will be similar to the backtest.
+- After a failed evaluation, a new one is bought the next day. After a funded account is lost, the process starts over with a new evaluation.
+- Payouts are taken as soon as the rules allow, but never so large that the balance would be at the loss limit.
+- News rules, position size and holding time rules, scaling plans, taxes, and anything a firm decides case by case are not modeled.
