@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "futures-workbench"
 version = "0.1.0"
-description = "A local research workbench for systematic futures strategies: honest backtests, overfitting checks and a prop account simulator."
+description = "Python workbench for backtesting systematic futures strategies, with overfitting statistics and a prop firm account simulator."
 readme = "README.md"
 license = { text = "MIT" }
 authors = [{ name = "Samuel Pasquale" }]

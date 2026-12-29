@@ -1,32 +1,33 @@
 # futures-research-workbench
 
-A local research workbench for systematic futures strategies. The goal is one tool that makes it hard to fool yourself:
-backtests with explicit fill and cost models, a ledger that counts every variant you try, overfitting statistics that use
-that count, and a prop account simulator that judges the result against an account's real rules.
+A Python workbench for backtesting and evaluating systematic futures strategies on a local machine. It includes a backtest engine with
+documented fill and cost rules, a ledger that records every variation tested, overfitting statistics that use that count, portfolio
+reports, and a simulator that applies prop firm account rules to the results.
 
-It runs on your own machine. Nothing leaves it.
+Most misleading backtests come from missing costs, lookahead, or selecting the best of many variations. The workbench is designed to
+prevent or measure each of these. All data stays on your machine.
 
-> **Status: 0.1, early.** Everything described below is tested and usable. It is young software: read the fill rules
-> before trusting a number, and check results against a tool you already trust.
+> **Status: 0.1, early.** All features described below are working and tested. Review the fill rules before relying on a result, and
+> compare it to a tool you already trust.
 
 **[Demo on synthetic data](https://samuelpasquale.github.io/demo/)** · [Writing a strategy](docs/writing-a-strategy.md) · [Rule sets](docs/rule-sets.md) · [Changelog](CHANGELOG.md)
 
-Two short notes explain the ideas behind it, each with a script that reproduces its numbers:
+Two research notes cover the main ideas, each with a script that reproduces its results:
 
-- [The best of 32 backtests on noise](https://samuelpasquale.github.io/notes/best-of-n/): why the trial count belongs in
-  the statistics, run with this package.
-- [Where was the high?](https://samuelpasquale.github.io/notes/bar-extremes/): how the synthetic generator draws a bar's
-  high and low without inventing an edge.
+- [The best of 32 backtests on noise](https://samuelpasquale.github.io/notes/best-of-n/): the effect of testing many variations,
+  using this package.
+- [Where was the high?](https://samuelpasquale.github.io/notes/bar-extremes/): how the synthetic data generator calculates the high
+  and low of each bar.
 
 ## Install
 
-Python 3.10 or newer. The only dependencies are numpy and pandas.
+Requires Python 3.10 or newer. The only dependencies are numpy and pandas.
 
 ```bash
 pip install git+https://github.com/SamuelPasquale/futures-research-workbench
 ```
 
-or, to work on it:
+For development:
 
 ```bash
 git clone https://github.com/SamuelPasquale/futures-research-workbench
@@ -34,7 +35,7 @@ cd futures-research-workbench
 pip install -e ".[dev]"
 ```
 
-Optional extras: `[parquet]` for Parquet bar tables, `[databento]` to read DBN files from your own Databento account.
+Optional extras include `[parquet]` for Parquet bar tables and `[databento]` for DBN files from your own Databento account.
 
 ## Five-minute tour
 
@@ -47,17 +48,17 @@ fwb ui                                                        # the same in a br
 python examples/custom_strategy.py                            # a strategy of your own, start to finish
 ```
 
-Nothing in the tour makes money: the synthetic data has no edge by construction, and the tools say so. That is the
-point. A workbench that reports an edge on noise is broken.
+The synthetic data contains no edge, so none of the strategies in this tour should show one after correction. If one does, there is an
+error in the workbench.
 
 | Part | What it does | Command |
 |---|---|---|
-| Data | Synthetic tape, importers for bars you hold, roll handling, data checks | `fwb synth`, `fwb import`, `fwb check` |
-| Engine | Orders to trades under explicit fill rules and costs; a lookahead test | `fwb backtest` |
-| Research integrity | Trial ledger, sealed holdout, deflated Sharpe, PBO and friends | `fwb sweep`, `fwb ledger` |
-| Portfolio | Combine trade lists, correlations, self-contained tear sheets | `fwb portfolio` |
-| Prop account | Rule sets as data, evaluation and funded stages, size sweep | `fwb account` |
-| Browser UI | One local page over all of it; static demo | `fwb ui`, `fwb demo` |
+| Data | Generates synthetic bars, imports bars you already have, handles rolls and checks the data for problems | `fwb synth`, `fwb import`, `fwb check` |
+| Engine | Turns orders into trades using one set of fill rules and costs, and tests a strategy for lookahead | `fwb backtest` |
+| Overfitting checks | Logs every trial, keeps a holdout period separate, and calculates the deflated Sharpe, PBO and other statistics | `fwb sweep`, `fwb ledger` |
+| Portfolio | Combines trade lists, calculates correlations and writes HTML tear sheets | `fwb portfolio` |
+| Prop account | Simulates the evaluation and funded stages at different position sizes, using rules you enter | `fwb account` |
+| Browser UI | Runs backtests from a local web page, and can write a static demo | `fwb ui`, `fwb demo` |
 
 ## Guide
 
@@ -72,9 +73,9 @@ SYNES: 1,437,960 bars, 1042 sessions, 17 contracts, annual vol 16.6% -> data/syn
 SYNNQ: 1,437,960 bars, 1042 sessions, 17 contracts, annual vol 22.2% -> data/synthetic/SYNNQ_1m.csv.gz
 ```
 
-Two instruments, `SYNES` and `SYNNQ`, shaped like an equity index future and a more volatile cousin. The tape is
-**synthetic**: it is not market data and is not derived from market data. It has the features that make intraday futures
-research easy to get wrong:
+This generates two instruments, `SYNES`, which is modeled on an equity index future, and `SYNNQ`, a more volatile version. The data is
+**synthetic**. It is not market data and is not derived from market data. It includes the features that make intraday futures research
+difficult:
 
 - a 23-hour session (18:00 to 17:00 US Eastern), a daily break, weekends and daylight saving changes;
 - an intraday volatility pattern with a quiet overnight, bursts at 03:00, 08:30 and 10:00, and a U shape over the cash session;
@@ -83,13 +84,13 @@ research easy to get wrong:
 - quarterly contracts with a carry basis, so the front-contract series jumps at each roll and has to be adjusted;
 - two instruments that share a market factor;
 - prices on a tick grid, and volume that follows the volatility pattern;
-- highs and lows drawn as the extremes of a continuous path between open and close, so a resting order that is touched
-  inside a bar is filled at a fair price (tested: market, stop and limit entries all earn nothing before costs).
+- highs and lows drawn as the extremes of a continuous path between the open and the close, so that resting orders fill at a fair
+  price (tests confirm that market, stop and limit entries make nothing before costs).
 
-It has no edge by construction: returns do not depend on anything a strategy could know in advance. A strategy that
-"works" on it is overfitted, which makes it a useful negative control for every check in this workbench.
+Returns do not depend on any information available in advance. Any strategy that appears to work on this data is overfitted, which makes
+it a useful control for the other parts of the workbench.
 
-Generation is deterministic. The same seed and symbol give the same bar for the same minute whatever range you ask for.
+The generator is deterministic. The same seed and symbol produce the same bar for the same minute, regardless of the date range.
 
 From Python:
 
@@ -106,8 +107,7 @@ print(synth.describe(bars))
 | `symbol`, `contract` | `SYNES` or `SYNNQ`, and the front contract, for example `H24` |
 | `open`, `high`, `low`, `close`, `volume` | The bar |
 
-Not modelled: exchange holidays and early closes, bid and ask, the order book, and anything about a real market's level
-or history.
+Exchange holidays, early closes, the bid and ask, the order book, and the price history of real markets are not modeled.
 
 ### Import and check your own data
 
@@ -124,11 +124,10 @@ fwb check data/es.parquet --tick 0.25
 | `databento` | OHLCV-1m files from your own Databento account: CSV, or DBN with `pip install databento` |
 | `csv` | Any delimited file with a header. Column names are matched loosely (`timestamp`, `Date` + `Time`, `o/h/l/c`, `Vol`). You say which time zone the times are in and whether they mark the bar's start or end |
 
-Everything becomes one bar table: UTC bar-start times, a `session` trade date (18:00 ET starts the next day's session),
-the contract, OHLC and volume. Every later part of the workbench reads only that.
+Every import produces one bar table with UTC bar-start times, a `session` trade date (18:00 ET starts the next day's session), the
+contract, OHLC and volume. All other parts of the workbench read this table.
 
-The import ends with the data checks. They look for the usual ways a bar file is wrong before a backtest quietly
-inherits the problem:
+The import then runs a set of data checks for the most common problems in bar files:
 
 ```
 WARNING closed_hours: 151 bars in the 17:00 to 18:00 ET break and 30 on the weekend: the time zone or the bar stamp (start or end) is probably wrong
@@ -137,8 +136,8 @@ ERROR   duplicates: 50 bars repeat a time within one contract
 INFO    rolls: 4 contract changes, mean absolute gap 26.31; prices are unadjusted, so use back_adjust() before computing indicators across a roll
 ```
 
-Also checked: broken bars (high below the close), prices off the tick grid, missing weekdays, short sessions,
-sessions holding several contracts, and a "continuous" file with unmarked roll jumps.
+Other checks include broken bars (such as a high below the close), prices off the tick grid, missing weekdays, short sessions, sessions
+with several contracts, and "continuous" files with unmarked roll jumps.
 
 ### Rolls without lookahead
 
@@ -149,11 +148,11 @@ front = data.front_by_volume(chain)             # per session: the contract with
 adjusted = data.back_adjust(front, chain)       # roll gaps removed; the newest contract keeps its traded prices
 ```
 
-`front_by_volume` picks each session's contract from the day before, so a backtest never knows a roll date in advance.
-`back_adjust` measures each gap where both contracts traded (the two closes of the last session before the roll) and
-shifts earlier bars by difference or by ratio. It keeps an `adjustment` column so fills can still use traded prices.
+`front_by_volume` selects the contract for each session using the previous day's volume, so roll dates are never known in advance.
+`back_adjust` measures the gap between contracts from their closes in the last session before the roll, and adjusts the earlier bars by
+the difference or the ratio. An `adjustment` column is kept so that fills can use the prices actually traded.
 
-Not yet: a download command for your own vendor key, and holiday calendars in the session checks.
+A download command for vendor data and holiday calendars for the session checks are not included yet.
 
 ### Backtest with one set of fill rules
 
@@ -179,23 +178,22 @@ costs: 2 per side, 1 tick(s) on market and stop-entry fills, 1 on stop exits
   lookahead test: passed
 ```
 
-That is an opening range breakout on two years of the synthetic tape, which has no edge: the gross figure is noise and
-the costs are real. A result like this is what an honest engine should show on random data.
+This is an opening range breakout on two years of synthetic data. The gross profit is noise, and costs turn it into a small loss, which is
+the expected result on random data.
 
-A strategy only turns bars into **orders**. One simulator turns orders into trades, so every strategy is measured the
-same way and the optimistic assumptions have one place to hide. The rules, in full in
-[`engine.py`](src/futures_workbench/engine.py):
+Strategies only generate **orders**. A single simulator converts all orders to trades, so every strategy is measured under the same
+assumptions. The main rules are below, and the full version is in [`engine.py`](src/futures_workbench/engine.py):
 
-- An order placed on a bar is live from the next bar. Nothing fills on the bar that produced the signal.
-- Market and stop entries pay slippage. A stop fills at its price, or at the open when a bar opens beyond it.
-- A limit, and a profit target, fills only when price trades **through** it by a tick. A touch is not a fill.
-- When one bar reaches both the stop and the target, the stop is taken.
-- On the bar where a stop or limit entry fills, the stop counts and the target is never credited.
-- Positions are closed by a flat time (default 16:55 ET) and before a contract change.
-- A trade still open when the data ends is dropped and reported, not marked to market.
+- An order placed on a bar becomes active on the next bar, so nothing can fill on the bar that produced the signal.
+- Market and stop entries pay slippage. A stop fills at its price, or at the open if the bar opens past it.
+- Limit orders and profit targets only fill when the price trades **through** them by a tick. A touch is not counted as a fill.
+- If one bar reaches both the stop and the target, the stop is assumed to be hit first.
+- On the bar where a stop or limit entry fills, the stop is active but the target is not.
+- Positions are closed at a set flat time (16:55 ET by default) and before a contract change.
+- If a trade is still open when the data ends, it is excluded from the results and reported separately.
 
-Costs are separate and explicit: commission per side, and slippage in ticks by fill type. `CostModel().stressed(1)` adds a
-tick to every market and stop fill; rerun a result with it before believing it.
+Costs include commission per side and slippage in ticks for each type of fill. `CostModel().stressed(1)` adds one tick to every market and
+stop fill, and should be used to test how sensitive a result is to costs.
 
 #### Write a strategy
 
@@ -234,15 +232,15 @@ print(result.metrics())
 print(strategies.check_causal(FadeTheOpen(), bars))        # [] = no lookahead found
 ```
 
-An order is a row: `bar` (the signal bar), `side`, and optionally `type` (market, stop, limit), `price`, `valid_bars`,
+Each order is one row with a `bar` (the signal bar), a `side`, and optionally a `type` (market, stop, limit), `price`, `valid_bars`,
 `stop` / `target` (prices) or `stop_ticks` / `target_ticks`, `max_bars`, and `oco` for alternatives.
 
 #### The lookahead test
 
-`check_causal` picks orders the strategy placed, hides every bar after each order's signal bar, and runs the strategy
-again. An order that changes or disappears was using data it could not have had. The test suite includes two cheating
-strategies, one obvious (it reads the day's close) and one subtle (a centred moving average), and both are caught.
-Passing does not prove a strategy is clean. Failing proves it is not.
+`check_causal` takes orders placed by the strategy, hides every bar after the signal bar, and runs the strategy again. An order that
+changes or disappears was using data that was not available at the time. The test suite includes two strategies with deliberate
+lookahead, one that reads the day's close and one that uses a centered moving average, and both are detected. The test catches most
+lookahead errors but does not rule them out entirely.
 
 #### Example strategies
 
@@ -252,12 +250,11 @@ Passing does not prove a strategy is clean. Failing proves it is not.
 | `sma_cross` | Moving-average crossover: market entries, tick stops and targets, indicators across rolls |
 | `donchian` | Daily channel breakout: levels carried across sessions and rolls, volatility-sized stops |
 
-They are textbook examples of the interface. None is claimed to be profitable.
+These are textbook strategies included to demonstrate the interface. None of them are expected to be profitable.
 
-### Count every trial, then judge the winner
+### Sweeps and the trial ledger
 
-This is the reason the workbench exists. Take data with no edge at all, try 32 variants of a moving-average crossover
-with costs switched off, and keep the best:
+The example below tests 32 variations of a moving-average crossover on data with no edge, with costs turned off, and selects the best one:
 
 ```bash
 fwb sweep --data data/synthetic/SYNES_1m.csv.gz --strategy sma_cross \
@@ -289,26 +286,24 @@ sma_cross {'fast': 10, 'slow': 180, 'stop_ticks': 40, 'target_ticks': 40, 'entry
 ledger: data/study.jsonl (33 entries)
 ```
 
-Read alone, the winner looks fine: a Sharpe of 1.06 over three years, 1,641 trades, a probabilistic Sharpe of 0.97, a
-p-value of 0.04. But it is the best of 33 tries on random data, and the report card says so. Luck alone was expected to
-produce a Sharpe of 1.02, the deflated Sharpe is 0.53, and the probability of backtest overfitting is a coin toss.
+Without correction, the best variation has a Sharpe ratio of 1.06 over three years, 1,641 trades, a probabilistic Sharpe of 0.97 and a
+p-value of 0.04. However, it is also the best of 33 trials on random data. The Sharpe ratio expected from luck alone is 1.02, the
+deflated Sharpe is 0.53, and the probability of backtest overfitting is 0.49.
 
 How it works:
 
-- **Every run is a trial.** `Study.run` and `Study.sweep` append each backtest to a ledger file: strategy, parameters,
-  a fingerprint of the data, costs and result. Rerunning a sweep doubles the count, because you looked twice.
-- **The ledger is hash-chained.** Each entry carries the hash of the one before. Edit a result or delete a bad trial and
-  `fwb ledger study.jsonl` reports where the chain breaks. It guards against self-deception and accidents, not against
-  someone who rewrites the whole file.
-- **The report card uses the count.** Deflated Sharpe (Bailey and Lopez de Prado 2014) asks whether the result beats the
-  best that many unskilled tries would show. Also reported: probabilistic Sharpe, a Newey-West t-statistic, a sign-flip
-  p-value, the track record needed, and the minimum backtest length for that many trials.
-- **PBO** (Bailey, Borwein, Lopez de Prado and Zhu 2017) checks whether the in-sample winner of a sweep stays above the
-  median out of sample across every half-and-half split of the data.
-- **The holdout is sealed.** With `holdout_start` set, research runs never see later sessions. `open_holdout` runs a
-  frozen strategy on them and records the look. A second look is counted and shown on every later report card.
-  `preregister` writes down the hypothesis and the pass criteria first, and the ledger shows whether that happened
-  before or after the holdout was opened.
+- **Trial ledger:** `Study.run` and `Study.sweep` record each backtest in a ledger file, including the strategy, parameters, a fingerprint of
+  the data, costs and result. Repeating a sweep doubles the count.
+- **Hash chain:** Each entry includes the hash of the previous one. If a result is edited or deleted, `fwb ledger study.jsonl` reports where
+  the chain breaks. This protects against accidental or selective changes, but not against rewriting the whole file.
+- **Report card:** The deflated Sharpe (Bailey and Lopez de Prado 2014) compares the result to the best one expected from the same number of
+  trials with no skill. The report also includes the probabilistic Sharpe, Newey-West t-statistic, sign-flip p-value, required track
+  record, and minimum backtest length for the number of trials.
+- **PBO:** The probability of backtest overfitting (Bailey, Borwein, Lopez de Prado and Zhu 2017) divides the data in half in many different
+  ways and measures how often the best variation in one half finishes below the median in the other.
+- **Holdout:** With `holdout_start` set, research runs never include data from that date on. `open_holdout` runs a finalized strategy on the
+  holdout and records it in the ledger. Any additional use is counted and shown on every later report. `preregister` records the
+  hypothesis and pass criteria, and the ledger shows whether this was done before or after the holdout was opened.
 
 ```python
 from futures_workbench import data, research
@@ -325,12 +320,11 @@ study.preregister("orb", "the chosen variant, unchanged", criteria="holdout Shar
 final = study.open_holdout(chosen, bars)
 ```
 
-Statistics do not replace judgement. A deflated Sharpe depends on an honest trial count, and trials you ran elsewhere
-or in your head are not in the ledger.
+The deflated Sharpe depends on an accurate trial count. Variations tested in other tools are not in the ledger.
 
 ### Portfolios and tear sheets
 
-A strategy is judged by what it does to the account, so the unit is the book's daily P&L.
+Strategies traded in the same account are evaluated together, using the combined daily P&L of the book.
 
 ```bash
 fwb backtest --data data/synthetic/SYNES_1m.csv.gz --strategy orb --trades orb.csv --tearsheet orb.html
@@ -352,20 +346,17 @@ sma_cross  2.00 -94,654.00   -0.99    124,983.00          0.61         -0.02    
 tear sheet -> book.html
 ```
 
-(Three example strategies on data with no edge, after costs: a book of losers is a bigger loser. The numbers that
-matter here are the ones in the right-hand columns.)
+(These are the three example strategies on data with no edge, after costs, so all of them lose money.)
 
-For each component the book reports what a standalone backtest cannot: its correlation to the rest of the book, what it
-earned on the book's worst 5% of days, and the book's Sharpe without it. A component with a mediocre Sharpe that makes
-money on the book's worst days is worth more than its own curve suggests, and a good-looking one that loses on those
-days is worth less.
+For each strategy, the report includes its correlation to the rest of the book, its profit on the book's worst 5% of days, and the book's
+Sharpe ratio without it. A strategy with an average Sharpe ratio can still improve the book if it makes money when the others lose, and a
+strong standalone strategy may add little if it loses on the same days.
 
-Trade lists from elsewhere join the same book. `load_trades` reads a NinjaTrader Strategy Analyzer export (Trades tab,
-right click, Export) or any CSV with an exit time and a profit column, so strategies backtested in another tool can be
-weighed against ones tested here. Their fills are that tool's fills, not this engine's.
+Trade lists from other tools can be included as well. `load_trades` reads a NinjaTrader Strategy Analyzer export (Trades tab, right click,
+Export) or any CSV with an exit time and a profit column. These trades keep the fills from the original tool.
 
-Tear sheets are single HTML files with no external scripts, fonts or data. They open offline, follow light and dark
-mode, and can be attached to an email.
+Tear sheets are single HTML files with no outside scripts, fonts or data. They work offline, support light and dark mode, and can be
+attached to an email.
 
 ![Tear sheet of one strategy](docs/tearsheet_orb.png)
 
@@ -373,10 +364,10 @@ mode, and can be attached to an email.
 
 ### Prop account simulator
 
-A funded-account programme pays on its own rules, not on your Sharpe ratio: a profit target, a loss limit that may
-trail your balance, a daily limit, payout conditions and fees. The simulator resamples the strategy's own daily history
-into many possible years and runs each one through the whole business: buy an evaluation, buy another after a failure,
-trade the funded account after a pass, take payouts when allowed, start over when the account is lost.
+The outcome of a prop firm account depends on the rules as much as the strategy, including the profit target, trailing or static loss
+limit, daily limit, payout conditions and fees. The simulator resamples the strategy's daily history into many possible years and runs
+each one through the full process: buying an evaluation, buying another after a failure, trading the funded account, taking payouts when
+allowed, and starting over if the account is lost.
 
 ```bash
 fwb backtest --data data/synthetic/SYNES_1m.csv.gz --strategy sma_cross \
@@ -395,47 +386,47 @@ size pass rate days to pass funded lost P(payout) days to 1st payout mean cash m
    8       11%            3         97%       64%                 97    -3,442      -9,200       -14,200         72%    10,783
 ```
 
-(The input is the luckiest variant of the sweep above, run without costs on data that has no edge. It is here to show
-the mechanics. Do not read the cash column as a forecast of anything.)
+(The input is the best variation from the sweep above, run without costs on data with no edge. The cash columns demonstrate the output and
+are not a forecast.)
 
 How to read it:
 
-- **Size is the decision.** Mean cash peaks at 2 to 3 contracts and then falls, while the chance of ending the year
-  out of pocket climbs from 29% to 72%. Look for a range of sizes where cash stays near its best and the loss
-  probability stays low. A single peak next to a cliff is a sizing accident.
-- **Most funded accounts are lost eventually.** "Funded lost" is the share of funded accounts lost inside the horizon.
-  What matters is whether payouts arrive first, and how many evaluations it costs to get there (mean fees).
-- **Cash is after fees and after the profit split.** The 10th percentile is the bad year you should plan for.
-- **Mean cash can be positive with no edge.** A cheap evaluation is a lottery ticket, and a few lucky paths can pay
-  for the average. Read the median and the chance of a net loss before the mean.
+- **Position size:** Mean cash is highest at 2 to 3 contracts and then declines, while the probability of a net loss for the year increases
+  from 29% to 72%. The goal is a range of sizes where cash stays near its maximum and the probability of loss stays low. A single good
+  size between two bad ones is not reliable.
+- **Funded lost:** The share of funded accounts lost during the simulation, which is high at every size. The more important question is
+  whether payouts occur first, and how many evaluations are needed to get there (mean fees).
+- **Cash:** Net of fees and the profit split. The 10th percentile represents a bad year.
+- **Mean and median:** Mean cash can be positive with no edge, since a small number of lucky paths can offset the cost of a cheap evaluation.
+  The median and the probability of a net loss are more reliable.
 
-Rule sets are data. The three built in (`example_50k_eod`, `example_50k_static`, `example_100k_intraday`) are
-illustrative and are **not the rules of any firm**. Firms change their rules often, so enter your own firm's current
-rules, with the date you read them and the page you read them on:
+Rule sets are stored as data. The three built-in ones (`example_50k_eod`, `example_50k_static`, `example_100k_intraday`) are
+illustrative and are **not the rules of any firm**. Firms change their rules often, so enter your firm's current rules along with the
+date and the page they were taken from:
 
 ```bash
 fwb account --rules example_50k_eod --show-rules > my_firm.json    # a template: edit every field, set as_of and source
 fwb account --trades lucky.csv --rules my_firm.json
 ```
 
-| Modelled | Options |
+| Modeled | Options |
 |---|---|
 | Maximum loss | static, trailing on end-of-day balance, or trailing on the intraday peak; optional lock level |
 | Daily loss limit | loses the account, or stops trading for the day |
 | Evaluation | profit target, minimum trading days, consistency rule, time limit, one-off or monthly fee, activation fee |
 | Payouts | minimum profit, buffer left in the account, winning days, waiting period, cap, profit split |
 
-A trade list written by `fwb backtest --trades` carries each trade's worst and best open profit, so intraday limits are
-tested against intraday swings. A list from another tool gives closed P&L only, which flatters intraday rules.
-When the order of a day's high and low is unknown, the cautious order is assumed.
+Trade lists written by `fwb backtest --trades` include the best and worst open profit of each trade, so intraday limits are tested against
+intraday swings. Lists from other tools usually include closed P&L only, which understates the effect of intraday rules. If the order of
+a day's high and low is unknown, the worse order is assumed.
 
-Not modelled: news and position-size rules, holding-time rules, scaling plans, taxes, and anything a firm decides case
-by case. Resampling assumes next year is drawn from the same distribution as the backtest, which is the generous
-assumption: a strategy that only worked in the past will look fine here.
+News rules, position size and holding time rules, scaling plans, taxes, and anything a firm decides case by case are not modeled.
+Resampling also assumes that future results follow the same distribution as the backtest, so a strategy that has stopped working will
+still look good here.
 
 ### Browser UI
 
-The same engine, statistics and account simulator behind one local page.
+The same engine, statistics and account simulator are available from a local web page.
 
 ```bash
 fwb synth                       # or fwb import ... for your own bars
@@ -444,16 +435,15 @@ fwb ui --data data/synthetic    # opens http://127.0.0.1:8765/
 
 ![The browser UI](docs/ui.png)
 
-- **Every run from the page is a trial in the ledger** (`trials.jsonl` by default), exactly as `fwb sweep` records its
-  variants. Clicking through parameters in a browser is still a search, and the report card at the foot of each tear
-  sheet counts it.
-- Pass `--holdout-start 2024-01-01` and the page never sees the sealed sessions.
-- The prop account tab runs the result through a rule set at several sizes.
-- The server listens on 127.0.0.1 only, uses the Python standard library, loads no outside scripts or fonts, and sends
-  nothing anywhere.
+- **Trial count:** Every run from the page is recorded in the ledger (`trials.jsonl` by default), the same as with `fwb sweep`, and is
+  included in the report at the bottom of each tear sheet.
+- **Holdout:** With `--holdout-start 2024-01-01`, the page never uses data from that date on.
+- **Prop account tab:** Runs the result through a rule set at several sizes.
+- **Privacy:** The server only listens on 127.0.0.1, uses the Python standard library, loads no outside scripts or fonts, and does not
+  send any data.
 
-`fwb demo --out docs/demo` writes a read-only copy of the page as static files, with each example strategy precomputed
-on synthetic data. The copy in [`docs/demo`](docs/demo) is that output; open `docs/demo/index.html` in a browser.
+`fwb demo --out docs/demo` writes a read-only copy of the page as static files, with each example strategy precomputed on synthetic data.
+The current copy is in [`docs/demo`](docs/demo) and can be opened from `docs/demo/index.html`.
 
 ## Roadmap
 
@@ -468,13 +458,13 @@ on synthetic data. The copy in [`docs/demo`](docs/demo) is that output; open `do
 | 7 | Browser UI on the engine, and a read-only demo on synthetic data | done (the page runs single backtests; sweeps and portfolios are still command line only) |
 | 8 | Docs, install guide, worked example, version 0.1.0 | done |
 
-Still to come: a download command for vendors that allow it (with your own key), the SPA test and random-entry nulls,
-exchange holiday calendars, sweeps and portfolios in the browser UI.
+Planned additions include a download command for vendors that allow it (using your own key), the SPA test and random-entry nulls, exchange
+holiday calendars, and sweeps and portfolios in the browser UI.
 
 ## Data policy
 
-This repository contains no market data and never will. Market data is licensed, and most licences forbid passing it on.
-The workbench ships a synthetic generator and importers for data you already hold.
+This repository contains no market data, since most data licenses do not allow redistribution. A synthetic data generator and importers for
+your own data are included instead.
 
 ## Development
 
@@ -488,5 +478,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Disclaimer
 
-Research software. Not trading or investment advice. No strategy with an edge is included. Futures trading carries
-substantial risk of loss. MIT License, no warranty.
+This is research software and not trading or investment advice. No strategy with an edge is included. Futures trading carries
+substantial risk of loss.
+Released under the MIT License with no warranty.

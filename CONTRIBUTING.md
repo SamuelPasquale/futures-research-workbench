@@ -1,24 +1,23 @@
 # Contributing
 
-Issues and pull requests are welcome. A few rules keep the project useful and safe to publish.
+Issues and pull requests are welcome. Please follow the rules below.
 
-## What does not go in
+## What not to include
 
-- **Market data, or anything derived from it.** Not as test fixtures, not as examples, not as screenshots of real
-  charts. Tests and examples use the synthetic generator. `scripts/scan_private.py` runs in CI and rejects large files.
-- **Strategies claimed to make money.** The examples are textbook illustrations of the interface.
-- **A firm's rules as built-in presets.** Rule sets are data the user enters, with the date and the page they read.
-- **Credentials, account numbers, local paths.**
+- **Market data, or anything derived from it,** including test files, examples and screenshots of real charts. Use the synthetic generator
+  instead. `scripts/scan_private.py` runs in CI and rejects large files.
+- **Strategies claimed to be profitable.** The examples are only included to demonstrate the interface.
+- **Presets with the rules of a real firm.** Users enter these themselves, with the date and source.
+- **Credentials, account numbers or local paths.**
 
 ## What a change needs
 
-- Tests. `pytest` must pass, and so must `python scripts/scan_private.py`.
-- If it touches how fills, costs or statistics are computed: say what rule changed and why in the pull request, and
-  update the docstring that states the rule. The fill rules are part of the interface.
-- Output shown in the README or docs must come from a real run of the code.
-- No new runtime dependencies without a good reason. The core needs only numpy and pandas.
+- Tests are required. Both `pytest` and `python scripts/scan_private.py` must pass.
+- Changes to the calculation of fills, costs or statistics must state which rule changed and why, and update the docstring that describes it.
+- Output shown in the README or docs must come from an actual run of the code.
+- New runtime dependencies should be avoided. The core only requires numpy and pandas.
 
 ## Reporting a wrong number
 
-A wrong fill, statistic or account outcome is the most useful report there is. Include the smallest input that shows
-it (synthetic bars with a seed, or a hand-written trade list) and what you expected.
+Reports of incorrect fills, statistics or account results are especially useful. Please include the smallest input that reproduces the
+problem (synthetic bars with a seed, or a trade list written by hand) and the expected result.
