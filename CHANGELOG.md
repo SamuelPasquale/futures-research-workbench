@@ -2,21 +2,25 @@
 
 ## 0.1.0
 
-First version. Everything is new.
+This is the first version, so everything is new.
 
-- **Data**: deterministic synthetic 1-minute futures tape (`SYNES`, `SYNNQ`) with sessions, rolls and volatility
-  clustering; importers for CSV, NinjaTrader 8 exports and Databento OHLCV files you hold; front-contract selection
-  without lookahead; back-adjustment; data checks.
-- **Engine**: orders to trades under one documented set of fill rules, a cost model, OCO pairs, flat time, roll exits;
-  a lookahead test (`check_causal`); three textbook example strategies.
-- **Research integrity**: hash-chained trial ledger, pre-registration, sealed holdout with counted looks; probabilistic
-  and deflated Sharpe, probability of backtest overfitting (CSCV), Newey-West, sign-flip test, minimum track record.
-- **Portfolio**: combine trade lists from this engine or other tools; correlation and contribution figures;
-  self-contained HTML tear sheets.
-- **Prop account simulator**: rule sets as JSON data (illustrative examples only), evaluation and funded stages,
-  block-bootstrap simulation, size sweep.
-- **Browser UI**: `fwb ui` on 127.0.0.1 with every run recorded in the ledger; `fwb demo` writes a static read-only copy
-  on synthetic data.
+- **Data:** There is a synthetic data generator that makes 1-minute futures bars (`SYNES`, `SYNNQ`) with sessions, rolls and
+  volatility clustering, and it gives the same result every time for the same seed. There are also importers for CSV,
+  NinjaTrader 8 exports and Databento OHLCV files, front-contract selection without lookahead, back-adjustment, and data
+  checks.
+- **Engine:** Orders are turned into trades under one documented set of fill rules. It includes a cost model, OCO pairs, a flat
+  time, exits before a roll, a lookahead test (`check_causal`), and three textbook strategies as examples.
+- **Overfitting checks:** Every trial goes into a hash-chained ledger. You can write down your hypothesis in advance
+  (pre-registration), and there is a separate holdout period that counts each time you look at it. The statistics are the
+  probabilistic and deflated Sharpe, the probability of backtest overfitting (CSCV), Newey-West, a sign-flip test, and the
+  minimum track record.
+- **Portfolio:** You can combine trade lists from this engine or from other tools, see how the strategies correlate and what
+  each one adds, and write the result to an HTML tear sheet.
+- **Prop account simulator:** Rule sets are stored as JSON, and the ones that are included are only examples. It simulates the
+  evaluation and funded stages with a block bootstrap, and it can compare several position sizes.
+- **Browser UI:** `fwb ui` runs on 127.0.0.1 and records every run in the ledger. `fwb demo` writes a static, read-only copy
+  that uses synthetic data.
 
-Known limits: no vendor download command yet; no SPA test or random-entry nulls; no exchange holiday calendar; the
-browser UI runs single backtests only; intraday account rules are approximated from each trade's excursions.
+A few things are still missing. There is no download command for data vendors, no SPA test or random-entry nulls, and no
+exchange holiday calendar. The browser UI can only run single backtests, and intraday account rules are approximated from the
+best and worst open profit of each trade.
