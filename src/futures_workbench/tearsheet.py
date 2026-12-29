@@ -103,8 +103,8 @@ def _chart(dates: list[str], series: list[tuple[str, np.ndarray, str]], height: 
             parts.append(f'<polygon points="{X(0):.1f},{Y(0):.1f} {pts} {X(n - 1):.1f},{Y(0):.1f}" fill="var({area})"/>')
         parts.append(f'<polyline points="{pts}" fill="none" stroke="var({colour})" stroke-width="2" stroke-linejoin="round"/>')
     parts.append(f'<line class="hair" y1="{t}" y2="{height - b}" stroke="var(--muted)" stroke-width="1" style="display:none"/></svg>')
-    payload = {"w": w, "l": l, "r": r, "digits": digits, "x": dates, "series": [{"name": name, "v": [round(float(x), 2) for x in v]} for name, v, _ in series]}
-    return f'<div class="card" data-chart="{html.escape(json.dumps(payload), quote=True)}">{"".join(parts)}<div class="tip"></div></div>'
+    payload = {"w": w, "l": l, "r": r, "digits": digits, "x": dates, "series": [{"name": name, "v": [round(float(x), digits) if digits else round(float(x)) for x in v]} for name, v, _ in series]}
+    return f'<div class="card" data-chart="{html.escape(json.dumps(payload, separators=(",", ":")), quote=True)}">{"".join(parts)}<div class="tip"></div></div>'
 
 
 def _table(df: pd.DataFrame, formats: dict | None = None) -> str:
