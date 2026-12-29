@@ -1,0 +1,466 @@
+"""Browser UI: a page in front of the same engine, statistics, portfolio code and account simulator the command line uses.
+
+`fwb ui` starts a small server on this machine only (127.0.0.1) and opens the page. What you load or save from the page
+goes into the workspace folder (see workspace.py). Every backtest run from the page is recorded in the trial ledger,
+exactly as `fwb sweep` records its variants, so clicking through parameters in a browser cannot hide trials from the
+overfitting statistics.
+
+`fwb demo` writes the same page as static files with a few precomputed runs on synthetic data, for hosting read-only.
+
+The server uses only the standard library. It answers local requests only, and a page on another site cannot use it:
+the host name is checked, a foreign Origin is refused, and every write needs a content type that browsers do not send
+across sites without permission. This matters because a strategy file added here is Python code that runs on this machine.
+"""
+from __future__ import annotations
+
+import collections
+import dataclasses
+import json
+import math
+import os
+import secrets
+import shutil
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib import resources
+from urllib.parse import parse_qs, urlsplit
+
+import pandas as pd
+
+from .. import __version__, account, data, engine, portfolio, research, sample, strategies as _strategies, synth, tearsheet
+from ..workspace import Workspace, book_days, coerce_params, outline, strategy_params
+from ..strategies import examples
+
+MAX_JSON, MAX_UPLOAD = 1_000_000, 2_000_000_000
+SIZES = "0.5,1,1.5,2,3"
+
+
+def _finite(d: dict) -> dict:
+    """JSON has no NaN or infinity (a profit factor with no losing trade is infinite)."""
+    return {k: (None if isinstance(v, float) and not math.isfinite(v) else v) for k, v in d.items()}
+
+
+def _days_json(frame: pd.DataFrame) -> dict:
+    return {"dates": [str(d) for d in frame.index], **{c: [round(float(v), 2) for v in frame[c]] for c in ("net", "low", "high")}}
+
+
+class Workbench:
+    """What the page can ask for. One instance per server; work is serialised because runs share a ledger and a workspace."""
+
+    def __init__(self, workspace: str, data_dir: str | None = None, ledger_path: str | None = None, holdout_start: str | None = None, paths: int = 1000):
+        self.ws = Workspace(workspace, data_dir)
+        self.ledger_path = ledger_path or self.ws.path("trials.jsonl")
+        self.holdout_start, self.paths = holdout_start, paths
+        self._lock, self._bars = threading.RLock(), {}
+        self._recent = collections.OrderedDict()             # trial number -> (result, output), so a run can be saved after the fact
+        self._incoming = tempfile.TemporaryDirectory(prefix="fwb-")
+        self._pending = {}                                   # token -> {path, filename, bars, options}
+
+    # what is in the workspace
+    def info(self) -> dict:
+        with self._lock:
+            found, files = self.ws.strategies()
+            info = {name: {"doc": (s["cls"].__doc__ or "").strip().split("\n")[0], "params": strategy_params(s["cls"]), "file": s["file"]} for name, s in found.items()}
+            own = set(self.ws._files("data", (".csv", ".gz", ".parquet")))
+            return {"version": __version__, "mode": "local", "workspace": self.ws.root, "datasets": list(self.ws.datasets()), "own_datasets": sorted(own),
+                    "strategies": info, "strategy_files": files, "results": self.ws.results(), "portfolios": self.ws.portfolios(),
+                    "rules": {k: dataclasses.asdict(r) for k, r in self.ws.rules().items()}, "example_rules": list(account.EXAMPLES),
+                    "instruments": {k: [i.tick, i.point_value] for k, i in engine.INSTRUMENTS.items()},
+                    "defaults": {"commission": 2.0, "slip": 1.0, "sizes": SIZES, "months": 12},
+                    "holdout_start": self.holdout_start, "ledger": os.path.basename(self.ledger_path)}
+
+    def ledger(self) -> dict:
+        led = research.Ledger(self.ledger_path)
+        entries = led.entries()
+        counts = {}
+        for e in entries:
+            counts[e.get("family", "")] = counts.get(e.get("family", ""), 0) + (e["kind"] == "trial")
+        recent = [{"seq": e["seq"], "kind": e["kind"], "family": e.get("family", ""), "params": e.get("params", {}), "net": e.get("net"),
+                   "sharpe": e.get("sharpe_daily"), "trades": e.get("trades")} for e in entries[-50:]][::-1]
+        return {"entries": len(entries), "intact": not led.verify(), "trials_by_family": counts, "recent": recent}
+
+    def daily(self, req: dict) -> dict:
+        return _days_json(self.ws.daily(str(req.get("key", ""))))
+
+    # backtests
+    def _load(self, name: str):
+        paths = self.ws.datasets()
+        if name not in paths:                                # a listed file name only: no paths from the page
+            raise ValueError(f"no bar table named {name!r} in the workspace")
+        key = (name, os.path.getmtime(paths[name]))
+        if key not in self._bars:
+            self._bars = {key: data.load(paths[name])}       # keep one table in memory
+        return self._bars[key]
+
+    def run(self, req: dict) -> dict:
+        """One backtest, recorded as a trial, with its report card, tear sheet and (optionally) the lookahead test."""
+        name = str(req.get("strategy", ""))
+        with self._lock:
+            found, _ = self.ws.strategies()
+            if name not in found:
+                raise ValueError(f"unknown strategy {name!r}")
+            cls = found[name]["cls"]
+            strat = cls(**coerce_params(cls, req.get("params") or {}))
+            slip = float(req.get("slip", 1.0))
+            costs = engine.CostModel(float(req.get("commission", 2.0)), slip, slip)
+            bars = self._load(str(req.get("data", "")))
+            study = research.Study(self.ledger_path, self.holdout_start, costs)
+            try:
+                result = study.run(strat, bars)
+                lookahead = _strategies.check_causal(strat, study.research_bars(bars))[:5] if req.get("check_causal") else None
+            except Exception as e:
+                if found[name]["file"] is None or isinstance(e, ValueError):
+                    raise
+                raise ValueError(f"{found[name]['file']} failed: {type(e).__name__}: {e}") from e
+            card = research.card_text(study.report(result))
+            out = {"strategy": name, "data": str(req.get("data")), "params": strat.params, "metrics": _finite(result.metrics()),
+                   "trial": int(result.meta["ledger_seq"]), "lookahead": lookahead, "tearsheet": tearsheet.render(result, card_text=card)}
+            self._recent[out["trial"]] = (result, out)
+            while len(self._recent) > 10:
+                self._recent.popitem(last=False)
+        return out
+
+    def _trial(self, number):
+        if int(number) not in self._recent:
+            raise ValueError("that run is no longer in memory; run it again")
+        return self._recent[int(number)]
+
+    def save_run(self, req: dict) -> dict:
+        """Keeps a recent run as a result, so it can join a portfolio."""
+        with self._lock:
+            result, out = self._trial(req.get("trial", 0))
+            if not out["metrics"]["trades"]:
+                raise ValueError("this run has no trades")
+            c = result.costs
+            meta = {"kind": "backtest", "strategy": out["strategy"], "params": out["params"], "data": out["data"], "trial": out["trial"], "trades": out["metrics"]["trades"],
+                    "costs": f"{c.commission_per_side:g} per side, {c.market_slip_ticks:g} tick(s) slippage", "intraday": True, "lookahead_failed": bool(out["lookahead"])}
+            return {"key": self.ws.add_result(req.get("name") or f"{out['strategy']} {out['trial']}", account.daily_extremes(result), meta, trades=result.trades)}
+
+    # portfolios and the account simulator
+    def simulate_account(self, req: dict) -> dict:
+        """A portfolio (items, start, end) or a recent run (trial) through a rule set, at several multiples of its size."""
+        rules = self.ws.rules().get(str(req.get("rules", "")))
+        if rules is None:
+            raise ValueError(f"unknown rule set {req.get('rules')!r}")
+        try:
+            sizes = [float(x) for x in str(req.get("sizes", SIZES)).split(",") if x.strip()]
+            months = int(req.get("months", 12))
+        except ValueError:
+            raise ValueError("sizes are numbers separated by commas, and months is a whole number") from None
+        if not sizes or len(sizes) > 12 or not all(math.isfinite(s) and 0 < s <= 1000 for s in sizes) or not 1 <= months <= 60:
+            raise ValueError("give 1 to 12 sizes above 0, and 1 to 60 months")
+        with self._lock:
+            days = account.daily_extremes(self._trial(req["trial"])[0]) if req.get("trial") else book_days(*self.ws.book(req.get("items"), req.get("start"), req.get("end")))
+        table = account.size_sweep(days, rules, sorted(set(sizes)), months=months, paths=self.paths)
+        return {"rules": rules.name, "as_of": rules.as_of, "source": rules.source, "months": months, "paths": self.paths, "days": len(days),
+                "rows": json.loads(table.to_json(orient="records"))}
+
+    def report(self, req: dict) -> dict:
+        with self._lock:
+            frames, sizes = self.ws.book(req.get("items"), req.get("start"), req.get("end"))
+        return {"html": tearsheet.render_portfolio(portfolio.combine({k: d["net"] for k, d in frames.items()}, sizes), str(req.get("title") or "Portfolio")[:80])}
+
+    def save_portfolio(self, req: dict) -> dict:
+        with self._lock:
+            self.ws.save_portfolio(req.get("name", ""), req.get("items"))
+        return {"ok": True}
+
+    def delete_portfolio(self, req: dict) -> dict:
+        with self._lock:
+            self.ws.delete_portfolio(str(req.get("name", "")))
+        return {"ok": True}
+
+    def remove(self, req: dict) -> dict:
+        with self._lock:
+            self.ws.remove(str(req.get("kind", "")), str(req.get("key", "")))
+        return {"ok": True}
+
+    # files from the page: upload, look at it, then add it
+    def upload(self, filename: str, stream, length: int) -> dict:
+        """Copies an uploaded file to a temporary folder. Nothing is read or run yet."""
+        filename = os.path.basename(filename.replace("\\", "/"))
+        token = secrets.token_hex(8)
+        folder = os.path.join(self._incoming.name, token)
+        os.makedirs(folder)
+        path = os.path.join(folder, "upload" + "".join(c for c in filename if c.isalnum() or c in " ._-")[-120:])
+        left = length
+        with open(path, "wb") as f:
+            while left > 0:
+                chunk = stream.read(min(1 << 20, left))
+                if not chunk:
+                    break
+                f.write(chunk)
+                left -= len(chunk)
+        if left:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise ValueError("the upload was cut off")
+        self._pending[token] = {"path": path, "filename": filename}
+        return {"token": token, "filename": filename, "bytes": length}
+
+    def _read(self, req: dict):
+        up = self._pending.get(str(req.get("token", "")))
+        if up is None:
+            raise ValueError("choose the file again")
+        return up, str(req.get("kind", "")), dict(req.get("options") or {})
+
+    def _pending_bars(self, up: dict, options: dict) -> pd.DataFrame:
+        shape = {k: options.get(k) for k in ("format", "symbol", "tz", "stamp", "front")}
+        if up.get("shape") != shape:                         # the preview's table is reused when nothing that affects it changed
+            path = up["path"]
+            if shape["format"] == "ninjatrader":             # this importer reads the symbol and contract from the file name
+                named = os.path.join(os.path.dirname(path), os.path.basename(path)[len("upload"):])
+                if not os.path.exists(named):
+                    shutil.copyfile(path, named)
+                path = named
+            up["bars"], up["shape"] = self.ws.read_bars(path, options), shape
+        return up["bars"]
+
+    @staticmethod
+    def _text(up: dict) -> str:
+        with open(up["path"], "rb") as f:
+            raw = f.read(2_000_001)
+        if len(raw) > 2_000_000:
+            raise ValueError("this file is too large for its kind")
+        try:
+            return raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            raise ValueError("this is not a text file") from None
+
+    def preview(self, req: dict) -> dict:
+        """What the file holds and what the checks say. A strategy file is shown, not run."""
+        up, kind, options = self._read(req)
+        with self._lock:
+            if kind == "data":
+                bars = self._pending_bars(up, options)
+                if bars.empty:
+                    raise ValueError("no bars found in this file")
+                symbol = str(bars["symbol"].iat[0])
+                inst = self.ws.instrument_for(symbol, options)
+                findings = data.check(bars, tick=inst.tick if inst else None)
+                head = [[str(r.ts)[:16], *(f"{v:g}" for v in (r.open, r.high, r.low, r.close, r.volume))] for r in bars.head(5).itertuples()]
+                return {"symbol": symbol, "bars": len(bars), "first": str(bars["session"].iat[0]), "last": str(bars["session"].iat[-1]), "head": head,
+                        "contracts": int(bars["contract"].nunique()), "findings": [{"level": f.level, "message": f.message} for f in findings],
+                        "needs_spec": inst is None, "ok": not data.has_errors(findings)}
+            if kind == "strategies":
+                source = self._text(up)
+                classes = outline(source, up["filename"])
+                return {"source": source, "classes": classes, "ok": bool(classes), "needs_spec": False,
+                        "findings": [] if classes else [{"level": "error", "message": "no class with an orders(bars) method was found in this file"}]}
+            if kind == "results":
+                frame, trades, intraday = self._trade_list(up, options)
+                note = [] if intraday else [{"level": "info", "message": "closed profit only: intraday account limits will look easier than they are"}]
+                return {"days": len(frame), "trades": trades, "net": float(frame["net"].sum()), "first": str(frame.index[0]), "last": str(frame.index[-1]), "findings": note, "ok": True}
+            if kind == "rules":
+                rules = account.RuleSet.from_dict(self._rules_json(up))
+                return {"rules": dataclasses.asdict(rules), "findings": [], "ok": True}
+        raise ValueError(f"unknown kind {kind!r}")
+
+    def _trade_list(self, up: dict, options: dict):
+        head = pd.read_csv(up["path"], sep=None, engine="python")
+        intraday = {"mae", "mfe", "exit_session"} <= set(head.columns)
+        return account.from_trades(up["path"], options.get("tz") or "UTC"), len(head), intraday
+
+    def _rules_json(self, up: dict) -> dict:
+        try:
+            raw = json.loads(self._text(up))
+        except json.JSONDecodeError as e:
+            raise ValueError(f"not valid JSON, line {e.lineno}: {e.msg}") from None
+        if not isinstance(raw, dict):
+            raise ValueError("a rule set is one JSON object")
+        return raw
+
+    def add(self, req: dict) -> dict:
+        """Adds an uploaded file to the workspace. For a strategy file this is the moment it runs for the first time."""
+        up, kind, options = self._read(req)
+        name = str(options.get("name") or os.path.splitext(up["filename"])[0])
+        with self._lock:
+            if kind == "data":
+                bars = self._pending_bars(up, options)
+                if data.has_errors(data.check(bars)) and not options.get("anyway"):
+                    raise ValueError("the checks found errors in this file")
+                added = [self.ws.add_bars(bars, name, options)]
+            elif kind == "strategies":
+                added = self.ws.add_strategy(self._text(up), up["filename"])
+            elif kind == "results":
+                frame, trades, intraday = self._trade_list(up, options)
+                added = [self.ws.add_result(name, frame, {"kind": "import", "source": up["filename"], "trades": trades, "intraday": intraday}, source_file=up["path"])]
+            elif kind == "rules":
+                added = [self.ws.add_rules(self._rules_json(up))]
+            else:
+                raise ValueError(f"unknown kind {kind!r}")
+            self._pending.pop(str(req["token"]), None)
+            shutil.rmtree(os.path.dirname(up["path"]), ignore_errors=True)
+        return {"added": added}
+
+    def make_sample(self, req: dict) -> dict:
+        """Synthetic bars, or the sample results and a portfolio of them. Both are made up; see synth.py and sample.py."""
+        with self._lock:
+            if req.get("kind") == "data":
+                for symbol in sorted(synth.SPECS):
+                    if f"{symbol}_1m.csv.gz" not in self.ws.datasets():
+                        synth.write(synth.generate(symbol, "2022-01-03", "2023-12-29", 7), self.ws.path("data", f"{symbol}_1m.csv.gz"))
+            elif req.get("kind") == "results":
+                have = {r["key"] for r in self.ws.results()}
+                for name, (frame, trades) in sample.generate().items():
+                    if name not in have:
+                        self.ws.add_result(name, frame, {"kind": "sample", "source": sample.NOTE, "trades": trades, "intraday": True})
+                if not any(p["name"] == "Sample portfolio" for p in self.ws.portfolios()):
+                    self.ws.save_portfolio("Sample portfolio", [{"key": k, "size": 1} for k in sample.SPECS])
+            else:
+                raise ValueError("unknown sample")
+        return {"ok": True}
+
+
+# ------------------------------------------------------------------------------------------------------- server
+def _handler(bench: Workbench):
+    gets = {"/api/info": lambda q: bench.info(), "/api/ledger": lambda q: bench.ledger(), "/api/daily": bench.daily}
+    posts = {"/api/run": bench.run, "/api/save_run": bench.save_run, "/api/account": bench.simulate_account, "/api/report": bench.report, "/api/preview": bench.preview,
+             "/api/add": bench.add, "/api/remove": bench.remove, "/api/sample": bench.make_sample,
+             "/api/portfolio/save": bench.save_portfolio, "/api/portfolio/delete": bench.delete_portfolio}
+
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "futures-workbench"
+
+        def _send(self, code: int, body: bytes, kind: str):
+            self.send_response(code)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, code: int, obj):
+            self._send(code, json.dumps(obj, default=str).encode(), "application/json")
+
+        def _local(self) -> bool:
+            host = self.headers.get("Host") or ""
+            if host.split(":")[0] not in ("127.0.0.1", "localhost"):     # a page on another site cannot reach the server by a made-up name
+                return False
+            origin = self.headers.get("Origin")
+            return origin is None or origin == f"http://{host}"
+
+        def _answer(self, call, arg):
+            try:
+                self._json(200, call(arg))
+            except (ValueError, TypeError, KeyError) as e:
+                self._json(400, {"error": f"missing {e}" if isinstance(e, KeyError) else str(e)})
+            except Exception as e:
+                self._json(500, {"error": f"{type(e).__name__}: {e}"})
+
+        def do_GET(self):
+            if not self._local():
+                return self._json(403, {"error": "local requests only"})
+            url = urlsplit(self.path)
+            if url.path in ("/", "/index.html"):
+                return self._send(200, page().encode(), "text/html; charset=utf-8")
+            if url.path in gets:
+                return self._answer(gets[url.path], {k: v[0] for k, v in parse_qs(url.query).items()})
+            self._json(404, {"error": "not found"})
+
+        def do_POST(self):
+            url, kind = urlsplit(self.path), self.headers.get("Content-Type", "").split(";")[0]
+            wanted = "application/octet-stream" if url.path == "/api/upload" else "application/json"
+            if not self._local() or kind != wanted:
+                self.close_connection = True
+                return self._json(403, {"error": "local requests from this page only"})
+            try:
+                length = int(self.headers.get("Content-Length", ""))
+            except ValueError:
+                length = -1
+            if not 0 <= length <= (MAX_UPLOAD if url.path == "/api/upload" else MAX_JSON):
+                self.close_connection = True
+                return self._json(413, {"error": "request too large"})
+            if url.path == "/api/upload":
+                name = parse_qs(url.query).get("name", ["file"])[0]
+                return self._answer(lambda _: bench.upload(name, self.rfile, length), None)
+            body = self.rfile.read(length)
+            if url.path not in posts:
+                return self._json(404, {"error": "not found"})
+            self._answer(lambda raw: posts[url.path](json.loads(raw or b"{}")), body)
+
+        def log_message(self, *args):
+            pass
+
+    return Handler
+
+
+def make_server(bench: Workbench, port: int = 8765) -> ThreadingHTTPServer:
+    return ThreadingHTTPServer(("127.0.0.1", port), _handler(bench))
+
+
+def serve(workspace: str = "workspace", data_dir: str | None = None, ledger_path: str | None = None, port: int = 8765, holdout_start: str | None = None,
+          open_browser: bool = True) -> None:
+    bench = Workbench(workspace, data_dir, ledger_path, holdout_start)
+    server = make_server(bench, port)
+    url = f"http://127.0.0.1:{server.server_address[1]}/"
+    print(f"futures-workbench UI at {url}  (this machine only; Ctrl+C to stop)")
+    print(f"workspace: {bench.ws.root} ({len(bench.ws.datasets())} bar table(s), {len(bench.ws.results())} result(s)); ledger: {os.path.abspath(bench.ledger_path)}")
+    if open_browser:
+        import webbrowser
+        threading.Timer(0.4, webbrowser.open, args=(url,)).start()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+# --------------------------------------------------------------------------------------------------------- demo
+def build_demo(out_dir: str, start: str = "2022-01-03", end: str = "2023-12-29", seed: int = 7, paths: int = 500) -> list[str]:
+    """Writes a read-only copy of the page: the sample portfolio, and each example strategy at its default parameters on
+    SYNTHETIC data. Portfolios can be rebuilt and resized in it, since that happens in the page. Returns the files written."""
+    os.makedirs(out_dir, exist_ok=True)
+    written, runs, daily, accounts = [], {}, {}, {}
+    with tempfile.TemporaryDirectory() as tmp:
+        for symbol in sorted(synth.SPECS):
+            synth.write(synth.generate(symbol, start, end, seed), os.path.join(tmp, f"{symbol}_1m.csv.gz"))
+        bench = Workbench(os.path.join(tmp, "workspace"), tmp, paths=paths)
+        for dataset in bench.ws.datasets():
+            for name in examples.REGISTRY:
+                out = bench.run({"data": dataset, "strategy": name, "check_causal": True})
+                symbol = dataset.split("_")[0]
+                sheet = f"{name}_{symbol}.html"
+                with open(os.path.join(out_dir, sheet), "w", encoding="utf-8") as f:
+                    f.write(out.pop("tearsheet"))
+                written.append(sheet)
+                runs[f"{dataset}|{name}"] = {**out, "tearsheet_file": sheet}
+                if out["metrics"]["trades"]:
+                    bench.save_run({"trial": out["trial"], "name": f"{name} {symbol}"})
+                    accounts[f"trial {out['trial']}"] = {r: bench.simulate_account({"trial": out["trial"], "rules": r}) for r in account.EXAMPLES}
+        bench.make_sample({"kind": "results"})
+        for p in bench.ws.portfolios():
+            accounts[p["name"]] = {r: bench.simulate_account({"items": p["items"], "rules": r}) for r in account.EXAMPLES}
+        for r in bench.ws.results():
+            d = _days_json(bench.ws.daily(r["key"]))
+            daily[r["key"]] = {"dates": d["dates"], "net": [round(v) for v in d["net"]]}
+        info = bench.info()
+        info.update({"mode": "demo", "ledger": "demo", "workspace": ""})
+        demo = {"info": info, "runs": runs, "ledger": bench.ledger(), "accounts": accounts, "daily": daily,
+                "note": f"The bars are SYNTHETIC ({start} to {end}, seed {seed}) and the sample results are random trades with a profit built in. "
+                        "Nothing here is market data or the result of a real strategy."}
+    # results that share a calendar share one copy of it
+    calendars = []
+    for d in demo["daily"].values():
+        if d["dates"] not in calendars:
+            calendars.append(d["dates"])
+        d["dates"] = calendars.index(d["dates"])
+    demo["calendars"] = calendars
+    with open(os.path.join(out_dir, "index.html"), "w", encoding="utf-8") as f:
+        f.write(page(demo))
+    return ["index.html"] + written
+
+
+# --------------------------------------------------------------------------------------------------------- page
+def _static(name: str) -> str:
+    return resources.files(__package__).joinpath("static", name).read_text(encoding="utf-8")
+
+
+def page(demo: dict | None = None) -> str:
+    """The page as one self-contained file: styles and scripts inside, nothing loaded from anywhere."""
+    boot = "null" if demo is None else json.dumps(demo, default=str, separators=(",", ":")).replace("</", "<\\/")
+    html = _static("index.html").replace("{{VERSION}}", __version__).replace("/*CSS*/", _static("app.css"))
+    return html.replace("/*CORE*/", _static("core.js")).replace("/*APP*/", _static("app.js")).replace("/*DEMO*/null", boot)

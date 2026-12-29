@@ -1,3 +1,4 @@
+import io
 import json
 import threading
 import urllib.error
@@ -5,7 +6,8 @@ import urllib.request
 
 import pytest
 
-from futures_workbench import synth, ui
+from futures_workbench import account, synth, ui
+from tests.test_workspace import STRATEGY
 
 
 @pytest.fixture(scope="module")
@@ -13,44 +15,120 @@ def bench(tmp_path_factory):
     d = tmp_path_factory.mktemp("ui")
     synth.write(synth.generate("SYNES", "2022-01-03", "2022-04-29", 7), str(d / "SYNES_1m.csv.gz"))
     (d / "notes.txt").write_text("not a bar table")
-    return ui.Workbench(str(d), str(d / "trials.jsonl"), paths=50)
+    return ui.Workbench(str(d / "ws"), str(d), paths=50)
 
 
-def test_info_lists_bar_tables_strategies_and_rule_sets(bench):
+def send(bench, name, content: bytes):
+    return bench.upload(name, io.BytesIO(content), len(content))["token"]
+
+
+def test_info_lists_what_the_workspace_holds(bench):
     info = bench.info()
-    assert info["datasets"] == ["SYNES_1m.csv.gz"] and set(info["strategies"]) == {"orb", "sma_cross", "donchian"}
-    assert all("not the rules of any firm" in r["source"] for r in info["rules"].values())
+    assert "SYNES_1m.csv.gz" in info["datasets"] and "notes.txt" not in info["datasets"] and {"orb", "sma_cross", "donchian"} <= set(info["strategies"])
+    assert all("not the rules of any firm" in info["rules"][r]["source"] for r in info["example_rules"])
     assert "tick" not in [p["name"] for p in info["strategies"]["orb"]["params"]]
     json.dumps(info)
 
 
 def test_every_run_from_the_page_is_a_trial_in_the_ledger(bench):
     before = bench.ledger()["entries"]
-    a = bench.run({"data": "SYNES_1m.csv.gz", "strategy": "orb", "params": {"range_minutes": "30", "target_r": "2"}, "rules": "example_50k_eod", "sizes": "1,2", "months": 6})
+    a = bench.run({"data": "SYNES_1m.csv.gz", "strategy": "orb", "params": {"range_minutes": "30", "target_r": "2"}, "check_causal": True})
     b = bench.run({"data": "SYNES_1m.csv.gz", "strategy": "orb"})
     led = bench.ledger()
     assert led["entries"] == before + 2 and led["intact"] and led["trials_by_family"]["orb"] >= 2
     assert a["params"]["range_minutes"] == 30 and a["params"]["target_r"] == 2.0 and b["trial"] == a["trial"] + 1
     assert a["tearsheet"].startswith("<!DOCTYPE html>") and "Report card" in a["tearsheet"]
-    assert [r["size"] for r in a["account"]["rows"]] == [1.0, 2.0] and b["account"] is None
+    assert a["lookahead"] == [] and b["lookahead"] is None
     json.loads(json.dumps(a, allow_nan=False))                               # strict JSON: no NaN or infinity
+
+
+def test_run_to_saved_result_to_portfolio_to_account(bench):
+    out = bench.run({"data": "SYNES_1m.csv.gz", "strategy": "sma_cross"})
+    key = bench.save_run({"trial": out["trial"], "name": "sma SYNES"})["key"]
+    d = bench.daily({"key": key})
+    assert sum(d["net"]) == pytest.approx(out["metrics"]["net"], abs=1) and len(d["dates"]) == out["metrics"]["sessions"]
+    items = [{"key": key, "size": 1}]
+    # one result at size 1 is the same account problem as the run itself
+    run = bench.simulate_account({"trial": out["trial"], "rules": "example_50k_eod", "sizes": "2,1", "months": 6})
+    book = bench.simulate_account({"items": items, "rules": "example_50k_eod", "sizes": "1,2", "months": 6})
+    assert [r["size"] for r in run["rows"]] == [1.0, 2.0] and run["rows"] == book["rows"]
+    # doubling the portfolio's size and simulating at 1 is the same as simulating at 2
+    double = bench.simulate_account({"items": [{"key": key, "size": 2}], "rules": "example_50k_eod", "sizes": "1", "months": 6})["rows"][0]
+    assert {**double, "size": 2.0} == book["rows"][1]
+    assert "sma SYNES" in bench.report({"items": items, "title": "<b>"})["html"] and "<b></h1>" not in bench.report({"items": items, "title": "<b>"})["html"]
+    with pytest.raises(ValueError, match="already exists"):
+        bench.save_run({"trial": out["trial"], "name": "sma SYNES"})
 
 
 @pytest.mark.parametrize("req", [
     {"data": "../secrets.csv", "strategy": "orb"}, {"data": "notes.txt", "strategy": "orb"}, {"data": "SYNES_1m.csv.gz", "strategy": "nope"},
     {"data": "SYNES_1m.csv.gz", "strategy": "orb", "params": {"__class__": 1}}, {"data": "SYNES_1m.csv.gz", "strategy": "orb", "params": {"range_minutes": "7.5"}},
-    {"data": "SYNES_1m.csv.gz", "strategy": "orb", "rules": "my_firm"},
 ])
-def test_bad_requests_are_refused(bench, req):
+def test_bad_runs_are_refused(bench, req):
     with pytest.raises(ValueError):
         bench.run(req)
 
 
-def test_server_answers_local_json_only(bench):
+def test_bar_file_is_checked_then_added(bench):
+    bars = synth.generate("SYNES", "2023-01-02", "2023-01-20", 7)
+    table = bars.assign(time=bars["ts"].dt.strftime("%Y-%m-%d %H:%M:%S"))[["time", "open", "high", "low", "close", "volume"]]
+    token = send(bench, "my bars.csv", table.to_csv(index=False).encode())
+    ask = lambda **o: {"token": token, "kind": "data", "options": {"format": "csv", "name": "mine", **o}}
+    with pytest.raises(ValueError, match="symbol"):
+        bench.preview(ask())
+    seen = bench.preview(ask(symbol="ES"))
+    assert seen["bars"] == len(bars) and seen["ok"] and not seen["needs_spec"] and seen["first"] == "2023-01-02"
+    assert any(f["level"] == "warning" for f in bench.preview(ask(symbol="ES", tz="Asia/Tokyo"))["findings"])       # wrong time zone is caught
+    assert bench.preview(ask(symbol="QQTEST"))["needs_spec"]
+    assert bench.add(ask(symbol="ES"))["added"] == ["mine.csv.gz"] and "mine.csv.gz" in bench.info()["own_datasets"]
+    assert bench.run({"data": "mine.csv.gz", "strategy": "orb"})["trial"]
+    with pytest.raises(ValueError, match="again"):
+        bench.add(ask(symbol="ES"))                                          # an upload is used once
+
+
+def test_bar_file_with_errors_needs_a_second_yes(bench):
+    bars = synth.generate("SYNES", "2023-01-02", "2023-01-06", 7)
+    token = send(bench, "bad.csv", bars.assign(high=bars["low"] - 1).to_csv(index=False).encode())
+    ask = {"token": token, "kind": "data", "options": {"format": "csv", "symbol": "ES", "name": "bad"}}
+    assert not bench.preview(ask)["ok"]
+    with pytest.raises(ValueError, match="errors"):
+        bench.add(ask)
+    ask["options"]["anyway"] = True
+    assert bench.add(ask)["added"] == ["bad.csv.gz"]
+
+
+def test_strategy_file_trade_list_and_rules_from_the_page(bench):
+    token = send(bench, "mine.py", STRATEGY.encode())
+    seen = bench.preview({"token": token, "kind": "strategies"})
+    assert seen["classes"] == ["EveryDay"] and "every_day" not in bench.info()["strategies"]
+    assert bench.add({"token": token, "kind": "strategies"})["added"] == ["every_day"]
+    assert bench.run({"data": "SYNES_1m.csv.gz", "strategy": "every_day", "params": {"stop_ticks": "20"}})["metrics"]["trades"] > 10
+
+    rows = "".join(f"2023-01-{d:02d} 15:00,{'$100.00' if d % 2 else '($40.00)'}\n" for d in range(3, 29))
+    ask = {"token": send(bench, "nt.csv", ("Exit time,Profit\n" + rows).encode()), "kind": "results", "options": {"name": "from NT"}}
+    seen = bench.preview(ask)
+    assert seen["trades"] == 26 and seen["net"] == 13 * 100 - 13 * 40 and "closed profit only" in seen["findings"][0]["message"]
+    assert bench.add(ask)["added"] == ["from NT"]
+
+    raw = {**json.loads(account.EXAMPLES["example_50k_static"].to_json()), "name": "mine", "as_of": "2026-01-02", "source": "test"}
+    assert bench.add({"token": send(bench, "r.json", json.dumps(raw).encode()), "kind": "rules"})["added"] == ["mine"]
+    with pytest.raises(ValueError, match="JSON"):
+        bench.preview({"token": send(bench, "r.json", b"{"), "kind": "rules"})
+
+
+def test_an_error_inside_a_strategy_names_the_file(bench):
+    token = send(bench, "breaks.py", STRATEGY.replace('"every_day"', '"breaks"').replace("return engine.make_orders(", "return undefined_name(").encode())
+    bench.add({"token": token, "kind": "strategies"})
+    with pytest.raises(ValueError, match="breaks.py failed: NameError"):
+        bench.run({"data": "SYNES_1m.csv.gz", "strategy": "breaks"})
+
+
+def test_server_answers_this_page_only(bench):
     server = ui.make_server(bench, 0)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{server.server_address[1]}"
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    js = {"Content-Type": "application/json"}
 
     def call(path, body=None, headers=None):
         req = urllib.request.Request(base + path, data=body, headers=headers or {})
@@ -62,13 +140,18 @@ def test_server_answers_local_json_only(bench):
 
     try:
         status, body = call("/")
-        assert status == 200 and b"futures-workbench" in body and b"/*DEMO*/" not in body
+        assert status == 200 and b"futures-workbench" in body and not any(m in body for m in (b"/*DEMO*/", b"/*CSS*/", b"/*CORE*/", b"/*APP*/", b"{{VERSION}}"))
         assert json.loads(call("/api/info")[1])["mode"] == "local"
         assert call("/api/info", headers={"Host": "example.com"})[0] == 403
+        assert call("/api/info", headers={"Origin": "https://example.com"})[0] == 403
+        assert call("/api/run", b"{}", {**js, "Origin": "https://example.com"})[0] == 403
         assert call("/api/run", b"data=x", {"Content-Type": "application/x-www-form-urlencoded"})[0] == 403
-        assert call("/api/run", json.dumps({"data": "nope", "strategy": "orb"}).encode(), {"Content-Type": "application/json"})[0] == 400
-        status, body = call("/api/run", json.dumps({"data": "SYNES_1m.csv.gz", "strategy": "donchian"}).encode(), {"Content-Type": "application/json"})
-        assert status == 200 and json.loads(body)["strategy"] == "donchian"
+        assert call("/api/upload?name=x.py", b"x", {"Content-Type": "text/plain"})[0] == 403          # the types a foreign page may send
+        assert call("/api/run", json.dumps({"data": "nope", "strategy": "orb"}).encode(), js)[0] == 400
+        assert call("/api/run", b"not json", js)[0] == 400
+        assert call("/api/nothing", b"{}", js)[0] == 404
+        status, body = call("/api/upload?name=..%2F..%2Fevil.py", STRATEGY.encode(), {"Content-Type": "application/octet-stream", "Origin": base})
+        assert status == 200 and json.loads(body)["filename"] == "evil.py"
         assert call("/../../etc/passwd")[0] == 404
     finally:
         server.shutdown()
@@ -76,10 +159,11 @@ def test_server_answers_local_json_only(bench):
 
 
 def test_demo_is_static_synthetic_and_self_contained(tmp_path):
-    files = ui.build_demo(str(tmp_path), start="2022-01-03", end="2022-03-31", paths=20)
+    files = ui.build_demo(str(tmp_path), start="2022-01-03", end="2022-02-28", paths=5)
     assert "index.html" in files and len(files) == 7
     page = (tmp_path / "index.html").read_text()
-    assert "SYNTHETIC" in page and '"mode": "demo"' in page and "http://" not in page and "https://" not in page
+    assert "SYNTHETIC" in page and '"mode":"demo"' in page and "https://" not in page and str(tmp_path) not in page
+    assert page.replace("http://www.w3.org/2000/svg", "").count("http://") == 0
     for name in files:
         text = (tmp_path / name).read_text()
         assert "<script src" not in text and "<link" not in text

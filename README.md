@@ -7,7 +7,7 @@ reports, and a simulator that applies prop firm account rules to the results.
 Most misleading backtests come from missing costs, lookahead, or selecting the best of many variations. The workbench is designed to
 prevent or measure each of these. All data stays on your machine.
 
-> **Status: 0.1, early.** All features described below are working and tested. Review the fill rules before relying on a result, and
+> **Status: 0.2, early.** All features described below are working and tested. Review the fill rules before relying on a result, and
 > compare it to a tool you already trust.
 
 **[Demo on synthetic data](https://samuelpasquale.github.io/demo/)** · [Writing a strategy](docs/writing-a-strategy.md) · [Rule sets](docs/rule-sets.md) · [Changelog](CHANGELOG.md)
@@ -58,7 +58,7 @@ error in the workbench.
 | Overfitting checks | Logs every trial, keeps a holdout period separate, and calculates the deflated Sharpe, PBO and other statistics | `fwb sweep`, `fwb ledger` |
 | Portfolio | Combines trade lists, calculates correlations and writes HTML tear sheets | `fwb portfolio` |
 | Prop account | Simulates the evaluation and funded stages at different position sizes, using rules you enter | `fwb account` |
-| Browser UI | Runs backtests from a local web page, and can write a static demo | `fwb ui`, `fwb demo` |
+| Browser UI | Loads files, runs backtests, builds portfolios and simulates accounts from a local web page, and can write a static demo | `fwb ui`, `fwb demo` |
 
 ## Guide
 
@@ -426,24 +426,41 @@ still look good here.
 
 ### Browser UI
 
-The same engine, statistics and account simulator are available from a local web page.
+The same engine, statistics, portfolio reports and account simulator are available from a local web page.
 
 ```bash
-fwb synth                       # or fwb import ... for your own bars
-fwb ui --data data/synthetic    # opens http://127.0.0.1:8765/
+fwb ui    # opens http://127.0.0.1:8765/
 ```
 
-![The browser UI](docs/ui.png)
+![The portfolio page, with sample results](docs/ui_portfolio.png)
 
-- **Trial count:** Every run from the page is recorded in the ledger (`trials.jsonl` by default), the same as with `fwb sweep`, and is
-  included in the report at the bottom of each tear sheet.
-- **Holdout:** With `--holdout-start 2024-01-01`, the page never uses data from that date on.
-- **Prop account tab:** Runs the result through a rule set at several sizes.
-- **Privacy:** The server only listens on 127.0.0.1, uses the Python standard library, loads no outside scripts or fonts, and does not
-  send any data.
+- **Portfolio:** Select saved results, set the size of each one, and the equity curve, drawdown, monthly table, correlations and
+  contribution of each result update immediately. Portfolios can be saved by name and downloaded as a report.
+- **Backtest:** Runs a strategy with your parameters and costs, tests it for lookahead, and saves the result for use in a portfolio.
+- **Prop account:** Runs the portfolio or the last backtest through a rule set at several sizes, and shows which sizes stay within the
+  chance of a net loss that you set.
+- **Library:** Loads bar data (CSV, NinjaTrader, Databento), strategy files, trade lists from other programs and rule sets. Each file is
+  previewed and checked before it is added.
+- **Trial ledger:** Every run from the page is recorded, the same as with `fwb sweep`, and is included in the report card of each result.
+  The mix and sizes of a portfolio are not counted as trials.
 
-`fwb demo --out docs/demo` writes a read-only copy of the page as static files, with each example strategy precomputed on synthetic data.
-The current copy is in [`docs/demo`](docs/demo) and can be opened from `docs/demo/index.html`.
+![The prop account page, with sample results and an illustrative rule set](docs/ui_account.png)
+
+The portfolio in these images is made of the sample results included with the software. They are random trades with a profit built in, so
+that the page has something to display, and are not backtests of any strategy.
+
+Everything that is loaded or saved goes into one folder, `workspace` by default (`--workspace` selects another one). It contains your
+data, strategies, results, rule sets, portfolios and trial ledger, separate from the package, so the software can be updated without changing
+them. Removed files are moved to the `removed` folder inside it.
+
+- **Strategy files:** A strategy file is a Python program and runs with your permissions. The page displays the file before it is run for
+  the first time. Only add files that you wrote or have read.
+- **Holdout:** With `--holdout-start 2024-01-01`, backtests from the page never use data from that date on.
+- **Privacy:** The server only listens on 127.0.0.1, refuses requests from other sites, uses the Python standard library, loads no outside
+  scripts or fonts, and does not send any data.
+
+`fwb demo --out docs/demo` writes a read-only copy of the page as static files, with the sample portfolio and each example strategy
+precomputed on synthetic data. The current copy is in [`docs/demo`](docs/demo) and can be opened from `docs/demo/index.html`.
 
 ## Roadmap
 
@@ -455,11 +472,11 @@ The current copy is in [`docs/demo`](docs/demo) and can be opened from `docs/dem
 | 4 | Trial ledger, pre-registration, sealed holdout, overfitting checks (deflated Sharpe, PBO, Newey-West, sign-flip) | done (SPA and random-entry nulls still to come) |
 | 5 | Portfolio builder and tear sheets | done |
 | 6 | Prop account simulator: rule sets as data, evaluation and funded stages, size sweep | done (ships illustrative rule sets only; you enter your firm's) |
-| 7 | Browser UI on the engine, and a read-only demo on synthetic data | done (the page runs single backtests; sweeps and portfolios are still command line only) |
+| 7 | Browser UI on the engine, and a read-only demo on synthetic data | done (parameter sweeps are still command line only) |
 | 8 | Docs, install guide, worked example, version 0.1.0 | done |
 
 Planned additions include a download command for vendors that allow it (using your own key), the SPA test and random-entry nulls, exchange
-holiday calendars, and sweeps and portfolios in the browser UI.
+holiday calendars, and parameter sweeps in the browser UI.
 
 ## Data policy
 

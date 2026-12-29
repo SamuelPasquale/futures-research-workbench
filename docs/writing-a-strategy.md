@@ -14,6 +14,12 @@ each one. The engine converts them to trades under one set of fill rules, which 
 
 A complete example is in [`examples/custom_strategy.py`](../examples/custom_strategy.py) and is run by the test suite.
 
+## Loading it in the browser
+
+In `fwb ui`, use **Load a strategy file** on the Library or Backtest page. The constructor parameters become fields in the form, so each
+one needs a default value, and the type of the default (whole number, decimal, text, or true and false) sets the type of the field. The
+file is copied to `strategies/` in the workspace, and changes to that copy are used on the next run.
+
 ## Avoiding lookahead
 
 An order on bar `b` can only use bars `0..b`. It can fill from bar `b + 1` onward, at the next bar's open for a market order, or when a later
