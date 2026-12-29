@@ -25,7 +25,7 @@ function chip(text, cls) { return el('span', { class: 'chip ' + (cls || ''), tex
 function select(options, value, fn, label) { var s = el('select', { 'aria-label': label, onchange: function () { fn(s.value); } }, options.map(function (o) { var p = Array.isArray(o) ? o : [o, o]; return el('option', { value: p[0], text: p[1] }); })); s.value = value; return s; }
 function money(v) { return v == null ? '-' : (v < -0.5 ? '-' : '') + '$' + Math.abs(Math.round(v)).toLocaleString('en-US'); }
 function short(v) { var a = Math.abs(v); return (v < 0 ? '-' : '') + (a >= 1e6 ? (a / 1e6).toFixed(1) + 'M' : a >= 1e4 ? Math.round(a / 1e3) + 'K' : a >= 1e3 ? (a / 1e3).toFixed(1).replace('.0', '') + 'K' : Math.round(a)); }
-function pct(v) { return v == null ? '-' : Math.round(v * 100) + '%'; }
+function pct(v) { return v == null ? '-' : v > 0 && v < 0.005 ? '<1%' : v < 1 && v > 0.995 ? '>99%' : Math.round(v * 100) + '%'; }
 function f2(v) { return v == null || !isFinite(v) ? '-' : v.toFixed(2); }
 function sign(v) { return v < 0 ? 'neg' : v > 0 ? 'pos' : ''; }
 function tile(k, v, d, cls) { return el('div', { class: 'tile' }, el('div', { class: 'k', text: k }), el('div', { class: 'v num ' + (cls || ''), text: v }), d && el('div', { class: 'd', text: d })); }

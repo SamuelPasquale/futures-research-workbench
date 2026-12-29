@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from futures_workbench import account, engine, portfolio, sample, stats, synth, workspace as W
+from futures_workbench import account, data, engine, portfolio, sample, stats, synth, workspace as W
 
 STRATEGY = '''
 from __future__ import annotations
@@ -174,3 +174,19 @@ def test_the_page_computes_the_same_portfolio_figures_as_the_package(tmp_path):
     assert close(sum(m["net"] for m in out["m"]), s["net"]) and len(out["m"]) == 24
     assert sum(b["count"] for b in out["h"]) == s["sessions"]
     assert stats.sharpe(book.total) != 0
+
+
+def test_files_saved_on_windows(tmp_path, ws):
+    source = STRATEGY.replace("return engine", "x = 1 + \\\n            1\n        return engine").replace("\n", "\r\n")
+    assert ws.add_strategy(source, "win.py") == ["every_day"]
+    assert Path(ws.path("strategies", "win.py")).read_bytes() == source.encode()       # line endings kept, not doubled
+    trades, bars, other = tmp_path / "t.csv", tmp_path / "b.csv", tmp_path / "utf16.csv"
+    text = "Exit time,Profit\r\n2024-01-02 15:00,$100.00\r\n2024-01-03 15:00,($50.00)\r\n"
+    trades.write_bytes(text.encode("utf-8-sig"))                                       # "CSV UTF-8" as a spreadsheet saves it
+    assert portfolio.load_trades(str(trades)).sum() == 50 and account.from_trades(str(trades))["net"].sum() == 50
+    bars.write_bytes("ts,open,high,low,close\r\n2024-01-02 15:00,1,2,0,1\r\n".encode("utf-8-sig"))
+    assert len(data.import_csv(str(bars), "ES")) == 1
+    other.write_bytes(text.encode("utf-16"))
+    with pytest.raises(ValueError, match="UTF-8") as e:
+        portfolio.load_trades(str(other))
+    assert str(tmp_path) not in str(e.value)

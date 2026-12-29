@@ -233,7 +233,7 @@ def _performance(daily: pd.Series, what: str = "") -> list[str]:
         rolling = "<h2>Rolling Sharpe, 126 sessions</h2>" + _chart([str(d) for d in ratio.index], [("Sharpe", ratio.to_numpy(float), "--line")], height=210, label="Annualised Sharpe over the previous 126 sessions", width=460, digits=1)
     spread = "<h2>Distribution of daily P&amp;L</h2>" + _histogram(traded, "Number of days by net profit and loss", "days") if len(traded) else ""
     out.append(_two(rolling, spread))
-    day = pd.to_datetime(pd.Index(daily.index)).dayofweek.to_numpy()
+    day = pd.to_datetime(pd.Index(daily.index)).day_of_week.to_numpy()
     names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
     used = [k for k in range(7) if (day == k).any()]
     nets = [float(daily.to_numpy(float)[day == k].sum()) for k in used]

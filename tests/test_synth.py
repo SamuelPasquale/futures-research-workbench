@@ -26,7 +26,7 @@ def test_shape_and_calendar(es):
     assert len(per_session) == len(pd.bdate_range(START, END))
     assert es["ts"].is_monotonic_increasing and es["ts"].is_unique
     local = es["ts"].dt.tz_convert("America/New_York")
-    assert set(local.dt.dayofweek.unique()) <= {6, 0, 1, 2, 3, 4}          # Sunday evening to Friday
+    assert set(local.dt.day_of_week.unique()) <= {6, 0, 1, 2, 3, 4}          # Sunday evening to Friday
     assert not ((local.dt.hour == 17)).any()                                # the daily break
     first = local.groupby(es["session"]).first()
     assert (first.dt.hour == 18).all() and (first.dt.minute == 0).all()     # also across daylight saving changes

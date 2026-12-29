@@ -251,7 +251,7 @@ class Workspace:
         if not outline(source, filename):
             raise ValueError(f"{filename} has no class with an orders(bars) method")
         target = self._new("strategies", filename)
-        with open(target, "w", encoding="utf-8") as f:
+        with open(target, "w", encoding="utf-8", newline="") as f:
             f.write(source)
         try:
             return list(load_strategies(target))

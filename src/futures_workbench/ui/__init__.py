@@ -266,7 +266,7 @@ class Workbench:
         raise ValueError(f"unknown kind {kind!r}")
 
     def _trade_list(self, up: dict, options: dict):
-        head = pd.read_csv(up["path"], sep=None, engine="python")
+        head = data.read_table(up["path"], sep=None, engine="python")
         intraday = {"mae", "mfe", "exit_session"} <= set(head.columns)
         return account.from_trades(up["path"], options.get("tz") or "UTC"), len(head), intraday
 
@@ -365,6 +365,8 @@ def _handler(bench: Workbench):
             url = urlsplit(self.path)
             if url.path in ("/", "/index.html"):
                 return self._send(200, page().encode(), "text/html; charset=utf-8")
+            if url.path == "/favicon.ico":
+                return self._send(204, b"", "image/x-icon")
             if url.path in gets:
                 return self._answer(gets[url.path], {k: v[0] for k, v in parse_qs(url.query).items()})
             self._json(404, {"error": "not found"})
@@ -405,8 +407,8 @@ def serve(workspace: str = "workspace", data_dir: str | None = None, ledger_path
     bench = Workbench(workspace, data_dir, ledger_path, holdout_start)
     server = make_server(bench, port)
     url = f"http://127.0.0.1:{server.server_address[1]}/"
-    print(f"futures-workbench UI at {url}  (this machine only; Ctrl+C to stop)")
-    print(f"workspace: {bench.ws.root} ({len(bench.ws.datasets())} bar table(s), {len(bench.ws.results())} result(s)); ledger: {os.path.abspath(bench.ledger_path)}")
+    print(f"futures-workbench UI at {url}  (this machine only; Ctrl+C to stop)", flush=True)
+    print(f"workspace: {bench.ws.root} ({len(bench.ws.datasets())} bar table(s), {len(bench.ws.results())} result(s)); ledger: {os.path.abspath(bench.ledger_path)}", flush=True)
     if open_browser:
         import webbrowser
         threading.Timer(0.4, webbrowser.open, args=(url,)).start()

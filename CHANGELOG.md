@@ -15,6 +15,7 @@
 - **Sample results:** Random trades with a profit built in, for viewing the portfolio page before you have results of your own.
 - **Changed:** The trial ledger of `fwb ui` is now `trials.jsonl` in the workspace. Use `--ledger trials.jsonl` to continue an existing one.
 - **Fixed:** The server now also refuses requests that carry the address of another site.
+- **Fixed:** CSV files saved as "CSV UTF-8" by a spreadsheet can be loaded.
 
 ## 0.1.0
 
