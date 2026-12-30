@@ -65,6 +65,7 @@ class Raschke8020:
     flat_at: str = "15:55"
     tick: float | None = None
     name: str = "raschke_80_20"
+    title = "Raschke 80-20"
 
     @property
     def params(self) -> dict:
@@ -131,6 +132,7 @@ class VolatilityBreakout:
     flat_at: str = "15:55"
     tick: float | None = None
     name: str = "volatility_breakout"
+    title = "Volatility breakout"
 
     @property
     def params(self) -> dict:
@@ -169,6 +171,7 @@ class FirstHourTrendDay:
     flat_at: str = "15:59"
     tick: float | None = None
     name: str = "first_hour_trend_day"
+    title = "First-hour trend day"
 
     @property
     def params(self) -> dict:
@@ -209,6 +212,7 @@ class NoiseAreaMomentum:
     flat_at: str = "15:59"
     tick: float | None = None
     name: str = "noise_area_momentum"
+    title = "Noise area momentum"
 
     @property
     def params(self) -> dict:

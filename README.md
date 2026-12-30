@@ -61,8 +61,8 @@ fwb ui    # opens http://127.0.0.1:8765/ in your browser
 
 ![Tear sheet of an example strategy on synthetic data](docs/tearsheet_orb.png)
 
-This is part of the tear sheet of the opening range breakout example. The price data is random and has no edge, so the strategy loses money
-after costs, which is the expected result.
+This is the tear sheet of the opening range breakout example, saved with its **Save PNG** button. The price data is random and has no edge, so
+the strategy loses money after costs, which is the expected result.
 
 ## Command line tour
 
@@ -402,14 +402,18 @@ strong standalone strategy may add little if it loses on the same days.
 Trade lists from other tools can be included as well. `load_trades` reads a NinjaTrader Strategy Analyzer export (Trades tab, right click,
 Export) or any CSV with an exit time and a profit column. These trades keep the fills from the original tool.
 
-Tear sheets are single HTML files with no outside scripts, fonts or data. They work offline, support light and dark mode, and can be
-printed or attached to an email. They can be opened from the browser UI, or written with `--tearsheet` and `--out` as shown above.
+Tear sheets are single HTML files with no outside scripts, fonts or data. They work offline and can be opened from
+the browser UI, or written with `--tearsheet` and `--out` as shown above. The **Save PNG** button saves the sheet as one image, for a chat or a
+document.
 
 | Tear sheet | Contents |
 |---|---|
-| All | Headline metrics, equity curve, drawdown, monthly and yearly results, rolling Sharpe ratio, distribution of daily P&L, results by weekday, and the largest drawdowns with their length |
-| Backtest | Adds the distribution of trades, results by entry hour, costs, exits, long and short trades, and the report card with the overfitting statistics |
-| Portfolio | Adds the equity curve, metrics and contribution of each strategy, and the correlations between them |
+| All | Equity curve, drawdown, a table of results by period, and net by year. **More detail** opens the monthly results, the largest drawdowns, the rolling Sharpe ratio, the distribution of daily results and the results by weekday |
+| Backtest | Adds the rules and settings, and under **More detail** the costs, exits, long and short trades, results by entry hour, and the report card with the overfitting statistics |
+| Portfolio | Adds the headline figures, the size, result and contribution of each strategy, the monthly results, and the correlations between the strategies |
+
+In Python, `render` and `render_portfolio` also accept `periods`, which sets the columns of the table and shades those parts of the equity
+curve, including a holdout. `tearsheet.render_summary` draws the same sheet from results calculated in another program.
 
 ![Tear sheet of a portfolio of sample results](docs/tearsheet_book.png)
 
@@ -548,4 +552,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 This is research software and not trading or investment advice. No strategy with an edge is included. Futures trading carries
 substantial risk of loss.
-Released under the MIT License with no warranty.
+Released under the MIT License with no warranty. The tear sheets use the Inter font, which has its own license
+([SIL Open Font License](src/futures_workbench/assets/INTER-LICENSE.txt)).

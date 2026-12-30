@@ -237,7 +237,7 @@ function viewBacktest(host) {
   fields(); put(host, el('div', { class: 'side' }, f, out)); if (DEMO) run();
 }
 function runResult(r) {
-  var m = r.metrics, frame = el('iframe', { title: 'Tear sheet', sandbox: 'allow-scripts allow-popups' }), name = el('input', { type: 'text', class: 'grow', maxlength: 80, value: r.strategy.replace(/[^A-Za-z0-9 ._+()-]/g, '') + ' ' + r.data.split(/[_.]/)[0] + ' ' + r.trial, 'aria-label': 'Name for this result' });
+  var m = r.metrics, frame = el('iframe', { title: 'Tear sheet', sandbox: 'allow-scripts allow-popups allow-downloads' }), name = el('input', { type: 'text', class: 'grow', maxlength: 80, value: r.strategy.replace(/[^A-Za-z0-9 ._+()-]/g, '') + ' ' + r.data.split(/[_.]/)[0] + ' ' + r.trial, 'aria-label': 'Name for this result' });
   if (r.tearsheet_file) frame.src = r.tearsheet_file; else frame.srcdoc = r.tearsheet;
   var look = r.lookahead == null ? chip('lookahead not tested') : r.lookahead.length ? chip('failed the lookahead test', 'bad') : chip('passed the lookahead test', 'good');
   return [card('Trial ' + r.trial, look, r.lookahead && r.lookahead.length ? el('div', {}, hint('The strategy used data from after its signal, so this result cannot be relied on.'), el('pre', { text: r.lookahead.join('\n') })) : null,
@@ -318,7 +318,7 @@ function viewLedger(host) {
 /* ---- dialogs */
 function dialog() { var d = $('dialog'); put.apply(null, [d].concat(Array.prototype.slice.call(arguments))); if (!d.open) d.showModal(); return d; }
 function showSheet(name, html, file) {
-  var f = el('iframe', { title: 'Tear sheet of ' + name, sandbox: 'allow-scripts allow-popups' }); if (file) f.src = file; else f.srcdoc = html;
+  var f = el('iframe', { title: 'Tear sheet of ' + name, sandbox: 'allow-scripts allow-popups allow-downloads' }); if (file) f.src = file; else f.srcdoc = html;
   var d = dialog(el('div', { class: 'row', style: 'margin-bottom:10px' }, el('h2', { id: 'dlgtitle', style: 'margin:0', text: 'Tear sheet' }), el('span', { style: 'margin-left:auto' }), !file && btn('Download', function () { download(name + '.html', html, 'text/html'); }, 'small primary'), btn('Close', closeDialog, 'small')), f);
   d.classList.add('sheet'); d.addEventListener('close', function () { d.classList.remove('sheet'); }, { once: true });
 }

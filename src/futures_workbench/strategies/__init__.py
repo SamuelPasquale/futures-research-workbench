@@ -45,6 +45,12 @@ def run(strategy: Strategy, bars: pd.DataFrame, instrument: _engine.Instrument |
         instrument = _engine.INSTRUMENTS[symbol]
     result = _engine.simulate(bars, strategy.orders(bars), instrument, costs, flat_time)
     result.meta.update({"strategy": strategy.name, "params": dict(strategy.params)})
+    doc = (type(strategy).__doc__ or "").strip()
+    if doc and not doc.startswith(type(strategy).__name__ + "("):                 # a dataclass without a docstring gets its signature as one
+        about = " ".join(doc.split("\n\n")[0].split())
+        result.meta["about"] = about if about.endswith(".") else about + "."
+    if isinstance(getattr(strategy, "title", None), str):
+        result.meta["title"] = strategy.title
     return result
 
 

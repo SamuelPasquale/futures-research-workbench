@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0
+
+- **Tear sheets:** New design with the equity curve, drawdown, results by period and net by year on one dark page. The other tables and charts
+  are under **More detail**, and **Save PNG** saves the sheet as an image.
+- **Periods:** `render`, `render_daily` and `render_portfolio` accept `periods`, which sets the columns of the table and marks those parts of
+  the equity curve, including a holdout.
+- **Other programs:** `tearsheet.render_summary` draws a tear sheet from results that were calculated elsewhere.
+
 ## 0.3.0
 
 - **Strategies:** Added four strategies based on published trading research, `raschke_80_20`, `noise_area_momentum`,
