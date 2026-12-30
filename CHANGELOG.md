@@ -2,7 +2,7 @@
 
 ## 0.3.0
 
-- **Strategies:** Added four strategies I tested and decided not to trade, `raschke_80_20`, `noise_area_momentum`,
+- **Strategies:** Added four strategies based on published trading research, `raschke_80_20`, `noise_area_momentum`,
   `volatility_breakout` and `first_hour_trend_day`, with their full rules and sources.
 - **Engine:** Added `exit_bar`, which closes a trade at the next open after an exit signal.
 - **Tear sheets:** Reports on the synthetic data now state that the prices are not market data.
