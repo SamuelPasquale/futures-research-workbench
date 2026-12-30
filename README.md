@@ -8,8 +8,8 @@ the browser on your own computer, and your data and strategies stay on that comp
 ## What you can do with it
 
 - **Backtest a strategy:** Load your own price data and strategy file, set the parameters and costs, and review the trades, equity curve,
-  drawdown and other metrics. Synthetic price data, three textbook
-  examples and four strategies based on published research are included, so it can be tried without either.
+  drawdown and other metrics. Synthetic price data, three textbook examples and four strategies based on published research are included,
+  so it can be tried without either.
 - **Validate the result:** Test the strategy for lookahead, keep a holdout period separate, and correct the statistics for the number of
   variations you have tried.
 - **Build a portfolio:** Combine backtests with trade lists from NinjaTrader or another program, set the size of each strategy, and compare
@@ -26,13 +26,6 @@ The same features are available as commands and as a Python package.
 
 > **Status: 0.3.** All features described below are working and tested. Review the fill rules before relying on a result, and
 > compare it to a tool you already trust.
-
-Two research notes cover the main ideas, each with a script that reproduces its results:
-
-- [The best of 32 backtests on noise](https://samuelpasquale.github.io/notes/best-of-n/): the effect of testing many variations,
-  using this package.
-- [Where was the high?](https://samuelpasquale.github.io/notes/bar-extremes/): how the synthetic data generator calculates the high
-  and low of each bar.
 
 ## Install
 
