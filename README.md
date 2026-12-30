@@ -8,8 +8,8 @@ the browser on your own computer, and your data and strategies stay on that comp
 ## What you can do with it
 
 - **Backtest a strategy:** Load your own price data and strategy file, set the parameters and costs, and review the trades, equity curve,
-  drawdown and other metrics. Four strategies based on published trading research, three textbook examples and synthetic price data are included, so that it can
-  be tried without either.
+  drawdown and other metrics. Synthetic price data, three textbook
+  examples and four strategies based on published research are included, so it can be tried without either.
 - **Validate the result:** Test the strategy for lookahead, keep a holdout period separate, and correct the statistics for the number of
   variations you have tried.
 - **Build a portfolio:** Combine backtests with trade lists from NinjaTrader or another program, set the size of each strategy, and compare
@@ -145,33 +145,30 @@ Exchange holidays, early closes, the bid and ask, the order book, and the price 
 
 ### Get your own data
 
-The workbench needs 1-minute price bars, and no real market data is included because most data licenses do not allow it to be shared. However,
-there are several places where you can get it yourself, and which one makes sense depends mostly on whether you already use NinjaTrader and
-how many years you need.
+The workbench needs 1-minute price bars. None are included, because most data licenses do not allow sharing them, but any of these sources works:
 
 | Source | What it has | Cost | What to download |
 |---|---|---|---|
-| [NinjaTrader 8](https://static.ninjatrader.com/support/helpGuides/nt8/exporting.htm) | Futures, as far back as your data connection provides | Depends on your data connection | Tools > Historical Data > Export, with the interval set to Minute and the data type set to Last. Each contract is saved as a `.txt` file |
-| [Databento](https://databento.com/docs/portal/batch-download) | CME futures and other markets | Charged by the amount of data, with [$125 of free credit](https://databento.com/docs/faqs/usage-pricing-and-data-credits) for new accounts. The price is shown before you order | Dataset `GLBX.MDP3`, schema `ohlcv-1m`, encoding CSV with the symbol field turned on. For example, `NQ.FUT` covers every NQ contract |
-| [FirstRate Data](https://firstratedata.com/) | Futures, stocks and ETFs | Paid, with two-week samples | 1-minute files, which are in US Eastern time and stamped at the start of the bar |
-| [HF Data Library](https://hfdatalibrary.com/) | US stocks and ETFs from March 2022, regular hours only | Free with an account, for academic and educational research | 1-minute CSV files, which are in US Eastern time |
+| [NinjaTrader 8](https://static.ninjatrader.com/support/helpGuides/nt8/exporting.htm) | Futures, as far back as your data connection provides | Depends on your data connection | Tools > Historical Data > Export, interval Minute, data type Last. Each contract is saved as a `.txt` file |
+| [Databento](https://databento.com/docs/portal/batch-download) | CME futures and other markets | By the amount of data, with [$125 of free credit](https://databento.com/docs/faqs/usage-pricing-and-data-credits) for new accounts | Dataset `GLBX.MDP3`, schema `ohlcv-1m`, encoding CSV with the symbol field on. `NQ.FUT` covers every NQ contract |
+| [FirstRate Data](https://firstratedata.com/) | Futures, stocks and ETFs | Paid, with two-week samples | 1-minute files, in US Eastern time and stamped at the start of the bar |
+| [HF Data Library](https://hfdatalibrary.com/) | US stocks and ETFs from March 2022, regular hours only | Free with an account, for academic and educational research | 1-minute CSV files, in US Eastern time |
 
-Prices and terms change, so please check them on the provider's own site. Each provider also has its own rules about sharing the data, and
-in some cases about sharing results that were calculated from it.
+Check the provider's current price and its rules on sharing the data, which can also cover results calculated from it.
 
 #### File types
 
-Files can be loaded from the Library page in the browser, or with `fwb import`:
+Load files from the Library page in the browser or with `fwb import`:
 
 | File | `--format` | What the workbench expects |
 |---|---|---|
-| `.txt` from NinjaTrader 8 | `ninjatrader` | The export as it is, in UTC and stamped at the end of the bar. The symbol and contract are read from the file name |
+| `.txt` from NinjaTrader 8 | `ninjatrader` | The export as it is, in UTC and stamped at the end of the bar. The symbol and contract come from the file name |
 | `.csv` from Databento | `databento` | The columns `ts_event`, `open`, `high`, `low`, `close`, `volume` and `symbol` |
 | `.dbn` or `.dbn.zst` from Databento | `databento` | The same data in Databento's own format, which also needs `pip install databento` |
 | `.csv` or `.txt` from anywhere else | `csv` | A header row with a time column (or separate date and time columns), open, high, low and close. Volume and contract are optional, although `noise_area_momentum` needs volume |
 
-Column names are matched loosely, so `timestamp`, `Date` + `Time`, `o/h/l/c` and `Vol` all work. If a file has no header row, add one
-before loading it. For a `csv` file you also state which time zone the times are in, and whether each one marks the start or the end of the bar.
+Column names are matched loosely, so `timestamp`, `Date` + `Time`, `o/h/l/c` and `Vol` all work. For a `csv` file you also state the time zone
+and whether each time marks the start or the end of the bar.
 
 ```bash
 fwb import "ES 03-24.Last.txt" --format ninjatrader --out data/es.parquet --tick 0.25
@@ -180,8 +177,8 @@ fwb import bars.csv --format csv --symbol ES --tz America/New_York --stamp start
 fwb check data/es.parquet --tick 0.25
 ```
 
-The `--front` option is for files that hold several contracts at once, such as the Databento download, and it keeps the most active contract
-for each session. Saving to `.parquet` needs the `[parquet]` extra, while `.csv.gz` works without it.
+`--front` keeps the most active contract of each session when a file holds several, as the Databento download does. Saving to `.parquet`
+needs the `[parquet]` extra, while `.csv.gz` works without it.
 
 Every import produces one bar table with UTC bar-start times, a `session` trade date (18:00 ET starts the next day's session), the
 contract, OHLC and volume. All other parts of the workbench read this table.
@@ -237,8 +234,7 @@ costs: 2 per side, 1 tick(s) on market and stop-entry fills, 1 on stop exits
   lookahead test: passed
 ```
 
-This is an opening range breakout on two years of synthetic data. The gross profit is noise, and costs turn it into a small loss, which is
-the expected result on random data.
+This is an opening range breakout on two years of synthetic data. The gross profit is noise, which costs turn into a small loss, as expected on random data.
 
 Strategies only generate **orders**. A single simulator converts all orders to trades, so every strategy is measured under the same
 assumptions. The main rules are below, and the full version is in [`engine.py`](src/futures_workbench/engine.py):
@@ -299,7 +295,7 @@ Each order is one row with a `bar` (the signal bar), a `side`, and optionally a 
 `check_causal` takes orders placed by the strategy, hides every bar after the signal bar, and runs the strategy again. An order that
 changes or disappears was using data that was not available at the time. The test suite includes two strategies with deliberate
 lookahead, one that reads the day's close and one that uses a centered moving average, and both are detected. The test catches most
-lookahead errors but does not rule them out entirely.
+lookahead errors, but not all of them.
 
 #### Strategies based on published research
 
@@ -314,7 +310,8 @@ part of the portfolio I run. The full rules are in [`shared.py`](src/futures_wor
 | `first_hour_trend_day` | NQ, MNQ | After a quiet day, joins a first hour that opens at one end of its range and closes at the other, and holds into the close |
 
 - **Data:** All four need 1-minute bars, including the overnight session for `raschke_80_20`. The synthetic data contains no edge, so results
-  on it do not describe any of these strategies. Load your own NQ or MNQ data in order to evaluate them (see [Get your own data](#get-your-own-data)).
+  on it do not describe any of these strategies. Load your own NQ or MNQ data to evaluate them
+  (see [Get your own data](#get-your-own-data)).
 - **Sources:** `raschke_80_20` is my variant of the 80-20 setup in *Street Smarts* by Linda Raschke and Laurence Connors (1995).
   `noise_area_momentum` implements *Beat the Market* by Carlo Zarattini, Andrew Aziz and Andrea Barbon (2024) with one contract per trade.
   `volatility_breakout` is my variant of the breakout in *Long-Term Secrets to Short-Term Trading* by Larry Williams.
@@ -366,9 +363,9 @@ sma_cross {'fast': 10, 'slow': 180, 'stop_ticks': 40, 'target_ticks': 40, 'entry
 ledger: data/study.jsonl (33 entries)
 ```
 
-Without correction, the best variation has a Sharpe ratio of 1.06 over three years, 1,641 trades, a probabilistic Sharpe of 0.97 and a
-p-value of 0.04. However, it is also the best of 33 trials on random data. The Sharpe ratio expected from luck alone is 1.02, the
-deflated Sharpe is 0.53, and the probability of backtest overfitting is 0.49.
+The best variation has a Sharpe ratio of 1.06 over three years and 1,641 trades, with a p-value of 0.04. However, it is the best of 33 trials
+on random data, where luck alone should produce a Sharpe ratio of about 1.02. After correction, the deflated Sharpe is 0.53, well below the
+0.95 needed to rule out luck.
 
 How it works:
 
@@ -450,8 +447,8 @@ printed or attached to an email. They can be opened from the browser UI, or writ
 
 ### Prop account simulator
 
-The outcome of a prop firm account depends on the rules as much as the strategy, including the profit target, trailing or static loss
-limit, daily limit, payout conditions and fees. The simulator resamples the strategy's daily history into many possible years and runs
+The outcome of a prop firm account depends as much on the rules as on the strategy, including the profit target, loss limits, payout
+conditions and fees. The simulator resamples the strategy's daily history into many possible years and runs
 each one through the full process: buying an evaluation, buying another after a failure, trading the funded account, taking payouts when
 allowed, and starting over if the account is lost.
 
@@ -478,9 +475,9 @@ are not a forecast.)
 How to read it:
 
 - **Position size:** Mean cash is highest at 2 to 3 contracts and then declines, while the probability of a net loss for the year increases
-  from 29% to 72%. The goal is a range of sizes where cash stays near its maximum and the probability of loss stays low. A single good
-  size between two bad ones is not reliable.
-- **Funded lost:** The share of funded accounts lost during the simulation, which is high at every size. The more important question is
+  from 29% to 72%. The goal is a range of sizes where cash stays near its maximum and the probability of loss stays low, because a
+  single good size between two bad ones is not reliable.
+- **Funded lost:** The share of funded accounts lost during the simulation, which is high at every size. The more useful question is
   whether payouts occur first, and how many evaluations are needed to get there (mean fees).
 - **Cash:** Net of fees and the profit split. The 10th percentile represents a bad year.
 - **Mean and median:** Mean cash can be positive with no edge, since a small number of lucky paths can offset the cost of a cheap evaluation.
