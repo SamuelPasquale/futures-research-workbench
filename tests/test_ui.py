@@ -165,6 +165,7 @@ def test_server_answers_this_page_only(bench):
 def test_demo_is_static_synthetic_and_self_contained(tmp_path):
     files = ui.build_demo(str(tmp_path), start="2022-01-03", end="2022-02-28", paths=5)
     assert "index.html" in files and len(files) == 21 and "sample_portfolio.html" in files     # the page, 14 backtests, 5 sample results, 1 portfolio
+    assert all("Synthetic prices with no edge" in (tmp_path / f).read_text(encoding="utf-8") for f in files if f.endswith(("_SYNES.html", "_SYNNQ.html")))
     page = (tmp_path / "index.html").read_text()
     assert "SYNTHETIC" in page and '"mode":"demo"' in page and "https://" not in page and str(tmp_path) not in page
     assert page.replace("http://www.w3.org/2000/svg", "").count("http://") == 0
