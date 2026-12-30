@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Results:** The README shows tear sheets of the four strategies based on published research, from 2010 to 2026.
 - **Documentation:** The README explains where to get your own price data and which files can be loaded.
 - **CSV import:** Files with separate date and time columns can write the time as 0930, and a full time column is used first when a file
   has both.
