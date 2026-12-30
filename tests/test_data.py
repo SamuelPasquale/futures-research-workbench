@@ -185,3 +185,14 @@ def test_cli_import_and_check(front, tmp_path, capsys):
     bad = tmp_path / "bad.csv"
     data.save(pd.concat([part, part.head(3)]), str(bad))
     assert cli.main(["check", str(bad)]) == 1
+
+
+def test_csv_times_written_as_hhmm(tmp_path):
+    split = tmp_path / "split.csv"
+    split.write_text("Date,Time,Open,High,Low,Close,Volume\n03/08/2024,0930,1,2,1,2,5\n03/08/2024,1000,1,2,1,2,5\n")
+    both = tmp_path / "both.csv"                       # a full time column wins over the separate ones
+    both.write_text("datetime,Date,Time,Open,High,Low,Close,Volume\n2024-03-08 09:30:00,03/08/2024,0930,1,2,1,2,5\n"
+                    "2024-03-08 10:00:00,03/08/2024,1000,1,2,1,2,5\n")
+    for path in (split, both):
+        bars = data.import_csv(str(path), "QQQ", tz="America/New_York")
+        assert bars["ts"].dt.strftime("%Y-%m-%d %H:%M").tolist() == ["2024-03-08 14:30", "2024-03-08 15:00"]

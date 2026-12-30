@@ -143,20 +143,45 @@ print(synth.describe(bars))
 
 Exchange holidays, early closes, the bid and ask, the order book, and the price history of real markets are not modeled.
 
-### Import and check your own data
+### Get your own data
+
+The workbench needs 1-minute price bars, and no real market data is included because most data licenses do not allow it to be shared. However,
+there are several places where you can get it yourself, and which one makes sense depends mostly on whether you already use NinjaTrader and
+how many years you need.
+
+| Source | What it has | Cost | What to download |
+|---|---|---|---|
+| [NinjaTrader 8](https://static.ninjatrader.com/support/helpGuides/nt8/exporting.htm) | Futures, as far back as your data connection provides | Depends on your data connection | Tools > Historical Data > Export, with the interval set to Minute and the data type set to Last. Each contract is saved as a `.txt` file |
+| [Databento](https://databento.com/docs/portal/batch-download) | CME futures and other markets | Charged by the amount of data, with [$125 of free credit](https://databento.com/docs/faqs/usage-pricing-and-data-credits) for new accounts. The price is shown before you order | Dataset `GLBX.MDP3`, schema `ohlcv-1m`, encoding CSV with the symbol field turned on. For example, `NQ.FUT` covers every NQ contract |
+| [FirstRate Data](https://firstratedata.com/) | Futures, stocks and ETFs | Paid, with two-week samples | 1-minute files, which are in US Eastern time and stamped at the start of the bar |
+| [HF Data Library](https://hfdatalibrary.com/) | US stocks and ETFs from March 2022, regular hours only | Free with an account, for academic and educational research | 1-minute CSV files, which are in US Eastern time |
+
+Prices and terms change, so please check them on the provider's own site. Each provider also has its own rules about sharing the data, and
+in some cases about sharing results that were calculated from it.
+
+#### File types
+
+Files can be loaded from the Library page in the browser, or with `fwb import`:
+
+| File | `--format` | What the workbench expects |
+|---|---|---|
+| `.txt` from NinjaTrader 8 | `ninjatrader` | The export as it is, in UTC and stamped at the end of the bar. The symbol and contract are read from the file name |
+| `.csv` from Databento | `databento` | The columns `ts_event`, `open`, `high`, `low`, `close`, `volume` and `symbol` |
+| `.dbn` or `.dbn.zst` from Databento | `databento` | The same data in Databento's own format, which also needs `pip install databento` |
+| `.csv` or `.txt` from anywhere else | `csv` | A header row with a time column (or separate date and time columns), open, high, low and close. Volume and contract are optional, although `noise_area_momentum` needs volume |
+
+Column names are matched loosely, so `timestamp`, `Date` + `Time`, `o/h/l/c` and `Vol` all work. If a file has no header row, add one
+before loading it. For a `csv` file you also state which time zone the times are in, and whether each one marks the start or the end of the bar.
 
 ```bash
 fwb import "ES 03-24.Last.txt" --format ninjatrader --out data/es.parquet --tick 0.25
-fwb import bars.csv --format csv --symbol ES --tz America/Chicago --stamp end --out data/es.csv.gz
-fwb import glbx-ohlcv-1m.csv --format databento --front --out data/es.parquet
+fwb import glbx-ohlcv-1m.csv --format databento --symbol NQ --front --out data/nq.parquet --tick 0.25
+fwb import bars.csv --format csv --symbol ES --tz America/New_York --stamp start --out data/es.csv.gz
 fwb check data/es.parquet --tick 0.25
 ```
 
-| Format | Reads |
-|---|---|
-| `ninjatrader` | NinjaTrader 8 minute-bar export (Tools > Historical Data > Export): UTC, stamped at the bar end |
-| `databento` | OHLCV-1m files from your own Databento account: CSV, or DBN with `pip install databento` |
-| `csv` | Any delimited file with a header. Column names are matched loosely (`timestamp`, `Date` + `Time`, `o/h/l/c`, `Vol`). You say which time zone the times are in and whether they mark the bar's start or end |
+The `--front` option is for files that hold several contracts at once, such as the Databento download, and it keeps the most active contract
+for each session. Saving to `.parquet` needs the `[parquet]` extra, while `.csv.gz` works without it.
 
 Every import produces one bar table with UTC bar-start times, a `session` trade date (18:00 ET starts the next day's session), the
 contract, OHLC and volume. All other parts of the workbench read this table.
@@ -289,7 +314,7 @@ part of the portfolio I run. The full rules are in [`shared.py`](src/futures_wor
 | `first_hour_trend_day` | NQ, MNQ | After a quiet day, joins a first hour that opens at one end of its range and closes at the other, and holds into the close |
 
 - **Data:** All four need 1-minute bars, including the overnight session for `raschke_80_20`. The synthetic data contains no edge, so results
-  on it do not describe any of these strategies. Load your own NQ or MNQ data in order to evaluate them.
+  on it do not describe any of these strategies. Load your own NQ or MNQ data in order to evaluate them (see [Get your own data](#get-your-own-data)).
 - **Sources:** `raschke_80_20` is my variant of the 80-20 setup in *Street Smarts* by Linda Raschke and Laurence Connors (1995).
   `noise_area_momentum` implements *Beat the Market* by Carlo Zarattini, Andrew Aziz and Andrea Barbon (2024) with one contract per trade.
   `volatility_breakout` is my variant of the breakout in *Long-Term Secrets to Short-Term Trading* by Larry Williams.
