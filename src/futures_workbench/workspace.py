@@ -26,7 +26,7 @@ import types
 import pandas as pd
 
 from . import account, data, engine
-from .strategies import examples
+from .strategies import shared
 
 BAR_SUFFIXES = (".csv", ".csv.gz", ".parquet")
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._+()-]{0,79}")
@@ -225,7 +225,7 @@ class Workspace:
     def strategies(self) -> tuple[dict, list[dict]]:
         """(name -> {cls, file}, files). Built-in examples first, then the workspace's own files. A file that fails to
         load is listed with its error and does not stop the others."""
-        out = {name: {"cls": cls, "file": None} for name, cls in examples.REGISTRY.items()}
+        out = {name: {"cls": cls, "file": None} for name, cls in shared.BUILT_IN.items()}
         files = []
         for f in self._files("strategies", ".py"):
             path = self.path("strategies", f)

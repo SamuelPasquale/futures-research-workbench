@@ -1,8 +1,8 @@
 """Strategies. A strategy is any object with a `name`, a `params` dict and an `orders(bars)` method that returns an order
 table (see engine.make_orders). It must be causal: an order on bar b may use bars 0..b only. `check_causal` tests that.
 
-The three strategies shipped here are textbook examples that show the interface. None is claimed to make money, and on
-the synthetic data none can.
+`examples` has three textbook strategies that show the interface. `shared` has four strategies I tested and
+decided not to trade. None can make money on the synthetic data, which has no edge.
 """
 from __future__ import annotations
 
@@ -68,6 +68,8 @@ def check_causal(strategy: Strategy, bars: pd.DataFrame, cuts: int = 12) -> list
         if len(want) != len(got):
             problems.append(f"with bars after {b} hidden the strategy places {len(got)} orders up to there; with them visible, {len(want)}")
             continue
+        later = want["exit_bar"] >= cut                            # an exit signal still in the future must not be known yet
+        want.loc[later, "exit_bar"] = -1
         for col in _engine.ORDER_COLUMNS:
             x, y = want[col], got[col]
             same = np.isclose(x, y, rtol=0, atol=1e-9, equal_nan=True) if x.dtype.kind == "f" else (x == y).to_numpy()

@@ -52,6 +52,7 @@ Created with `engine.make_orders`, from either a list of dicts or a dict of arra
 | `stop`, `target` | Absolute exit prices | none |
 | `stop_ticks`, `target_ticks` | Exit distances from the entry price, in ticks | none |
 | `max_bars` | Forced exit this many bars after entry (0 = none) | 0 |
+| `exit_bar` | Position of the bar whose close signals the exit, filled at the next bar's open. It must come after `bar`, and it stays at -1 while the signal has not happened | -1 |
 | `oco` | Orders sharing an id of 0 or more are alternatives: when one fills, the others are cancelled | none |
 | `tag` | Free text carried through to the trade list | empty |
 
