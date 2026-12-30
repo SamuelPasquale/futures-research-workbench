@@ -308,10 +308,10 @@ They include $2.25 per side in fees and slippage of 1 tick on entries and timed 
 
 | Strategy | Trades | Net | Sharpe | Profit factor | Max drawdown | Tear sheet |
 |---|---|---|---|---|---|---|
-| `volatility_breakout` | 3,071 | $337,410 | 0.84 | 1.25 | $46,171 | [View](docs/results/volatility_breakout.png) |
-| `noise_area_momentum` | 3,890 | $226,630 | 0.69 | 1.20 | $37,404 | [View](docs/results/noise_area_momentum.png) |
-| `raschke_80_20` | 292 | $69,056 | 0.55 | 1.55 | $15,197 | [View](docs/results/raschke_80_20.png) |
-| `first_hour_trend_day` | 892 | $82,841 | 0.43 | 1.21 | $18,292 | [View](docs/results/first_hour_trend_day.png) |
+| `volatility_breakout` | 3,071 | $337,410 | 0.84 | 1.25 | $46,171 | [View](https://samuelpasquale.github.io/sheets/volatility_breakout.html) |
+| `noise_area_momentum` | 3,890 | $226,630 | 0.69 | 1.20 | $37,404 | [View](https://samuelpasquale.github.io/sheets/noise_area_momentum.html) |
+| `raschke_80_20` | 292 | $69,056 | 0.55 | 1.55 | $15,197 | [View](https://samuelpasquale.github.io/sheets/raschke_80_20.html) |
+| `first_hour_trend_day` | 892 | $82,841 | 0.43 | 1.21 | $18,292 | [View](https://samuelpasquale.github.io/sheets/first_hour_trend_day.html) |
 
 ![Tear sheet of the volatility breakout, 2010 to 2026](docs/results/volatility_breakout.png)
 
