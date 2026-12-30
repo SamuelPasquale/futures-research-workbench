@@ -270,8 +270,9 @@ lookahead errors, but not all of them.
 
 #### Strategies based on published research
 
-These are my implementations of four strategies from trading books and papers, tested on NQ. They are included for research and are not
-part of the portfolio I run. The full rules are in [`shared.py`](src/futures_workbench/strategies/shared.py), and every setting can be changed.
+These are a few of the many strategies I have researched and tested. All four were profitable after costs in my own backtests on NQ,
+which start in 2016, but they did not meet the stricter requirements for my own portfolio, so I am sharing them here. Each one is my
+implementation of a strategy from a trading book or paper. The full rules are in [`shared.py`](src/futures_workbench/strategies/shared.py), and every setting can be changed.
 
 | Name | Market | Rules |
 |---|---|---|
