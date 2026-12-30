@@ -269,6 +269,8 @@ def render(result: engine.Result, title: str | None = None, card_text: str | Non
     c = result.costs
     sub = (f"{result.instrument.symbol}, {daily.index[0]} to {daily.index[-1]}, {len(daily):,} sessions. Costs: {c.commission_per_side:g} per side, "
            f"{c.market_slip_ticks:g} tick(s) slippage on market fills, {c.stop_slip_ticks:g} on stops.")
+    if result.instrument.symbol in ("SYNES", "SYNNQ"):
+        sub = "Synthetic prices with no edge. This is not market data or a result of the strategy on a real market. " + sub
     params = {k: v for k, v in (result.meta.get("params") or {}).items() if v is not None}
     if params:
         sub += " Parameters: " + ", ".join(f"{str(k).replace('_', ' ')} {v}" for k, v in params.items()) + "."
