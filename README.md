@@ -8,8 +8,8 @@ the browser on your own computer, and your data and strategies stay on that comp
 ## What you can do with it
 
 - **Backtest a strategy:** Load your own price data and strategy file, set the parameters and costs, and review the trades, equity curve,
-  drawdown and other metrics. Four strategies based on published trading research, three textbook examples and synthetic price data are included, so that it can
-  be tried without either.
+  drawdown and other metrics. Synthetic price data, three textbook
+  examples and four strategies based on published research are included, so it can be tried without either.
 - **Validate the result:** Test the strategy for lookahead, keep a holdout period separate, and correct the statistics for the number of
   variations you have tried.
 - **Build a portfolio:** Combine backtests with trade lists from NinjaTrader or another program, set the size of each strategy, and compare
@@ -212,8 +212,7 @@ costs: 2 per side, 1 tick(s) on market and stop-entry fills, 1 on stop exits
   lookahead test: passed
 ```
 
-This is an opening range breakout on two years of synthetic data. The gross profit is noise, and costs turn it into a small loss, which is
-the expected result on random data.
+This is an opening range breakout on two years of synthetic data. The gross profit is noise, which costs turn into a small loss, as expected on random data.
 
 Strategies only generate **orders**. A single simulator converts all orders to trades, so every strategy is measured under the same
 assumptions. The main rules are below, and the full version is in [`engine.py`](src/futures_workbench/engine.py):
@@ -274,7 +273,7 @@ Each order is one row with a `bar` (the signal bar), a `side`, and optionally a 
 `check_causal` takes orders placed by the strategy, hides every bar after the signal bar, and runs the strategy again. An order that
 changes or disappears was using data that was not available at the time. The test suite includes two strategies with deliberate
 lookahead, one that reads the day's close and one that uses a centered moving average, and both are detected. The test catches most
-lookahead errors but does not rule them out entirely.
+lookahead errors, but not all of them.
 
 #### Strategies based on published research
 
@@ -289,7 +288,7 @@ part of the portfolio I run. The full rules are in [`shared.py`](src/futures_wor
 | `first_hour_trend_day` | NQ, MNQ | After a quiet day, joins a first hour that opens at one end of its range and closes at the other, and holds into the close |
 
 - **Data:** All four need 1-minute bars, including the overnight session for `raschke_80_20`. The synthetic data contains no edge, so results
-  on it do not describe any of these strategies. Load your own NQ or MNQ data in order to evaluate them.
+  on it do not describe any of these strategies. Load your own NQ or MNQ data to evaluate them.
 - **Sources:** `raschke_80_20` is my variant of the 80-20 setup in *Street Smarts* by Linda Raschke and Laurence Connors (1995).
   `noise_area_momentum` implements *Beat the Market* by Carlo Zarattini, Andrew Aziz and Andrea Barbon (2024) with one contract per trade.
   `volatility_breakout` is my variant of the breakout in *Long-Term Secrets to Short-Term Trading* by Larry Williams.
@@ -341,9 +340,9 @@ sma_cross {'fast': 10, 'slow': 180, 'stop_ticks': 40, 'target_ticks': 40, 'entry
 ledger: data/study.jsonl (33 entries)
 ```
 
-Without correction, the best variation has a Sharpe ratio of 1.06 over three years, 1,641 trades, a probabilistic Sharpe of 0.97 and a
-p-value of 0.04. However, it is also the best of 33 trials on random data. The Sharpe ratio expected from luck alone is 1.02, the
-deflated Sharpe is 0.53, and the probability of backtest overfitting is 0.49.
+The best variation has a Sharpe ratio of 1.06 over three years and 1,641 trades, with a p-value of 0.04. However, it is the best of 33 trials
+on random data, where luck alone should produce a Sharpe ratio of about 1.02. After correction, the deflated Sharpe is 0.53, well below the
+0.95 needed to rule out luck.
 
 How it works:
 
@@ -425,8 +424,8 @@ printed or attached to an email. They can be opened from the browser UI, or writ
 
 ### Prop account simulator
 
-The outcome of a prop firm account depends on the rules as much as the strategy, including the profit target, trailing or static loss
-limit, daily limit, payout conditions and fees. The simulator resamples the strategy's daily history into many possible years and runs
+The outcome of a prop firm account depends as much on the rules as on the strategy, including the profit target, loss limits, payout
+conditions and fees. The simulator resamples the strategy's daily history into many possible years and runs
 each one through the full process: buying an evaluation, buying another after a failure, trading the funded account, taking payouts when
 allowed, and starting over if the account is lost.
 
@@ -453,9 +452,9 @@ are not a forecast.)
 How to read it:
 
 - **Position size:** Mean cash is highest at 2 to 3 contracts and then declines, while the probability of a net loss for the year increases
-  from 29% to 72%. The goal is a range of sizes where cash stays near its maximum and the probability of loss stays low. A single good
-  size between two bad ones is not reliable.
-- **Funded lost:** The share of funded accounts lost during the simulation, which is high at every size. The more important question is
+  from 29% to 72%. The goal is a range of sizes where cash stays near its maximum and the probability of loss stays low, because a
+  single good size between two bad ones is not reliable.
+- **Funded lost:** The share of funded accounts lost during the simulation, which is high at every size. The more useful question is
   whether payouts occur first, and how many evaluations are needed to get there (mean fees).
 - **Cash:** Net of fees and the profit split. The 10th percentile represents a bad year.
 - **Mean and median:** Mean cash can be positive with no edge, since a small number of lucky paths can offset the cost of a cheap evaluation.
