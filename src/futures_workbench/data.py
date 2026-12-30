@@ -77,7 +77,7 @@ def load(path: str) -> pd.DataFrame:
 
 # ---------------------------------------------------------------------------------------------------- importers
 _ALIASES = {
-    "ts": ("ts", "timestamp", "datetime", "date_time", "time", "ts_event", "date"),
+    "ts": ("ts", "timestamp", "datetime", "date_time", "ts_event", "time", "date"),
     "open": ("open", "o"), "high": ("high", "h"), "low": ("low", "l"), "close": ("close", "c", "last"),
     "volume": ("volume", "vol", "v"), "contract": ("contract", "contract_id", "symbol", "raw_symbol"),
 }
