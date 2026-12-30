@@ -1,8 +1,8 @@
 """Strategies. A strategy is any object with a `name`, a `params` dict and an `orders(bars)` method that returns an order
 table (see engine.make_orders). It must be causal: an order on bar b may use bars 0..b only. `check_causal` tests that.
 
-`examples` has three textbook strategies that show the interface. `shared` has four strategies I tested and
-decided not to trade. None can make money on the synthetic data, which has no edge.
+`examples` has three textbook strategies that show the interface. `shared` has four strategies based on
+published trading research. None can make money on the synthetic data, which has no edge.
 """
 from __future__ import annotations
 

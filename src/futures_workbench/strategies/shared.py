@@ -1,4 +1,4 @@
-"""Strategies I tested and decided not to trade. The rules and code are complete, so they can be run on your
+"""Strategies based on published trading research. The rules and code are complete, so they can be run on your
 own market data. Test them on that data before relying on them.
 
 All of them were written for NQ and MNQ on 1-minute bars, hold nothing overnight and skip US holidays and early closes. The

@@ -8,7 +8,7 @@ the browser on your own computer, and your data and strategies stay on that comp
 ## What you can do with it
 
 - **Backtest a strategy:** Load your own price data and strategy file, set the parameters and costs, and review the trades, equity curve,
-  drawdown and other metrics. Four strategies I am sharing, three textbook examples and synthetic price data are included, so that it can
+  drawdown and other metrics. Four strategies based on published trading research, three textbook examples and synthetic price data are included, so that it can
   be tried without either.
 - **Validate the result:** Test the strategy for lookahead, keep a holdout period separate, and correct the statistics for the number of
   variations you have tried.
@@ -24,7 +24,7 @@ The same features are available as commands and as a Python package.
 
 **[Demo on synthetic data](https://samuelpasquale.github.io/demo/)** · [Writing a strategy](docs/writing-a-strategy.md) · [Rule sets](docs/rule-sets.md) · [Changelog](CHANGELOG.md)
 
-> **Status: 0.2, early.** All features described below are working and tested. Review the fill rules before relying on a result, and
+> **Status: 0.3.** All features described below are working and tested. Review the fill rules before relying on a result, and
 > compare it to a tool you already trust.
 
 Two research notes cover the main ideas, each with a script that reproduces its results:
@@ -276,10 +276,10 @@ changes or disappears was using data that was not available at the time. The tes
 lookahead, one that reads the day's close and one that uses a centered moving average, and both are detected. The test catches most
 lookahead errors but does not rule them out entirely.
 
-#### Strategies I am sharing
+#### Strategies based on published research
 
-I tested these four strategies on NQ, and decided not to trade them because they did not meet my criteria for live use. The full
-rules are in [`shared.py`](src/futures_workbench/strategies/shared.py), and every setting can be changed.
+These are my implementations of four strategies from trading books and papers, tested on NQ. They are included for research and are not
+part of the portfolio I run. The full rules are in [`shared.py`](src/futures_workbench/strategies/shared.py), and every setting can be changed.
 
 | Name | Market | Rules |
 |---|---|---|
