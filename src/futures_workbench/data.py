@@ -77,7 +77,7 @@ def load(path: str) -> pd.DataFrame:
 
 # ---------------------------------------------------------------------------------------------------- importers
 _ALIASES = {
-    "ts": ("ts", "timestamp", "datetime", "date_time", "time", "ts_event", "date"),
+    "ts": ("ts", "timestamp", "datetime", "date_time", "ts_event", "time", "date"),
     "open": ("open", "o"), "high": ("high", "h"), "low": ("low", "l"), "close": ("close", "c", "last"),
     "volume": ("volume", "vol", "v"), "contract": ("contract", "contract_id", "symbol", "raw_symbol"),
 }
@@ -123,8 +123,11 @@ def import_csv(path: str, symbol: str, tz: str = "UTC", stamp: str = "start", ba
     if missing:
         raise ValueError(f"{os.path.basename(path)}: no column for {missing}; found {list(raw.columns)}")
     lower = {str(c).strip().lower(): c for c in raw.columns}
-    if "date" in lower and "time" in lower:
-        text = raw[lower["date"]].astype(str) + " " + raw[lower["time"]].astype(str)
+    if "date" in lower and "time" in lower and not any(k in lower for k in ("ts", "timestamp", "datetime", "date_time", "ts_event")):
+        clock = raw[lower["time"]]
+        if pd.api.types.is_integer_dtype(clock):                       # 930 or 0930 for 09:30
+            clock = (clock // 100).astype(str).str.zfill(2) + ":" + (clock % 100).astype(str).str.zfill(2)
+        text = raw[lower["date"]].astype(str) + " " + clock.astype(str)
     else:
         text = raw[cols["ts"]].astype(str)
     ts = _localize(pd.to_datetime(text), tz)

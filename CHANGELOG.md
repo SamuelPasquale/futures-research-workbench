@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Documentation:** The README explains where to get your own price data and which files can be loaded.
+- **CSV import:** Files with separate date and time columns can write the time as 0930, and a full time column is used first when a file
+  has both.
 - **Demo:** The portfolio page and its tear sheet now show the same figures. The page used daily results rounded to whole dollars.
 
 ## 0.4.0
