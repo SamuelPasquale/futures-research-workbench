@@ -619,7 +619,8 @@ def render(result: engine.Result, title: str | None = None, card_text: str | Non
     """Tear sheet of one backtest. periods: [{"label", "start", "end", "holdout"}] for the table and the marked parts of the
     curve. card_text: the report card from research.card_text, shown as it is under "More detail"."""
     m, daily, t, c, symbol = result.metrics(), result.daily, result.trades, result.costs, result.instrument.symbol
-    title = title or f"{result.meta.get('title') or _pretty(result.meta.get('strategy', 'Backtest'))}, {symbol}"
+    market = {"SYNES": "S&P 500 sample", "SYNNQ": "Nasdaq-100 sample"}.get(symbol, symbol)
+    title = title or f"{result.meta.get('title') or _pretty(result.meta.get('strategy', 'Backtest'))}, {market}"
     if subtitle is None:
         params = {k: v for k, v in (result.meta.get("params") or {}).items() if v is not None}
         about, name = result.meta.get("about") or "", f"{result.meta.get('title')}: "
@@ -627,11 +628,11 @@ def render(result: engine.Result, title: str | None = None, card_text: str | Non
             about = about[len(name):][:1].upper() + about[len(name):][1:]
         subtitle = " ".join(x for x in (about, "Settings: " + ", ".join(f"{str(k).replace('_', ' ')} {v}" for k, v in params.items()) + "." if params else "") if x)
     if symbol in ("SYNES", "SYNNQ"):
-        subtitle = "Synthetic prices with no edge. This is not market data or a result of the strategy on a real market. " + subtitle
+        subtitle = "These prices were made up at random to show the software. They are not market data, and this is not a result of the strategy in a real market. " + subtitle
     if not m["trades"]:
         return render_summary({"title": title, "subtitle": subtitle.strip()})
     s = _summary(daily, t, periods, {
-        "title": title, "subtitle": subtitle.strip(), "ylabel": f"Cumulative net, {symbol} ($)",
+        "title": title, "subtitle": subtitle.strip(), "ylabel": f"Cumulative net, {market} ($)",
         "cost_note": f"${c.commission_per_side:,.2f} per side, slippage in ticks: market fills {c.market_slip_ticks:g}, stop fills {c.stop_slip_ticks:g}, target fills none. Sharpe: daily x sqrt(252)."})
     n = m["trades"]
     s["details"].append({"title": "Costs", "columns": ["", "Total", "Per trade"], "rows": [[k, money(v), money(v / n, True)] for k, v in (("Gross", m["gross"]), ("Slippage", -m["slippage"]), ("Commission", -m["commission"]), ("Net", m["net"]))]})

@@ -6,17 +6,19 @@ possible futures of the strategy (resampled from its own daily history) through 
 happens: how often the evaluation is passed, how long it takes, how often a payout arrives before the account is lost,
 and what the whole exercise earns or costs after fees.
 
-Rule sets are data, not code. The ones shipped here are ILLUSTRATIVE EXAMPLES and are not the rules of any firm. Firms
-change their rules often; enter your firm's current rules yourself in a JSON file, with the date you read them and the
-page you read them on (RuleSet.load, and `as_of` / `source`).
+Rule sets are data, not code. firms.py holds the published rules of several firms, each with the date they were read and
+the page they came from. Firms change their rules often, so check the page before relying on a result, and enter changes or
+the rules of another account in a JSON file (RuleSet.load).
 
 What is modelled
   evaluation: profit target, minimum trading days, a consistency rule (largest day as a share of total profit),
               a maximum loss that is static, trailing on end-of-day balance, or trailing on the intraday peak, with an
               optional lock, a daily loss limit that either fails the account or stops the day, fees and resets.
   funded:     the same loss rules (or their own values), payouts with a minimum profit, a buffer, winning-day and
-              waiting-period requirements, a cap per payout and a profit split.
-  business:   over a fixed horizon, a failed evaluation is bought again and a lost funded account starts over.
+              waiting-period requirements, a share of the profit and a cap per payout, a limit on the number of payouts, a
+              loss limit that moves after a payout, and a profit split.
+  business:   over a fixed horizon, a failed evaluation is bought again (or reset, when the firm sells resets) and a
+              funded account that is lost or has made its last payout starts over.
 
 What is not modelled: rules about news, position size, holding times, scaling plans, taxes, and anything a firm decides
 case by case. Resampling whole days keeps each day's shape but assumes the future is drawn from the same distribution
@@ -49,7 +51,7 @@ class RuleSet:
     daily_loss_fails: bool = False         # True: reaching the daily limit loses the account; False: trading stops for the day
     min_trading_days: int = 0
     consistency: float | None = None       # evaluation: the largest day may be at most this share of total profit (0.5 = 50%)
-    eval_fee: float = 0.0                  # paid for each evaluation attempt
+    eval_fee: float | None = 0.0           # paid for each evaluation attempt; None = not published, enter it before a simulation
     eval_fee_monthly: bool = False         # True: eval_fee is charged again every 21 trading days of an attempt
     eval_max_days: int | None = None       # trading days allowed for one attempt; None = no limit
     activation_fee: float = 0.0            # paid once when an evaluation is passed
@@ -63,8 +65,26 @@ class RuleSet:
     payout_interval_days: int = 0          # trading days between payouts
     payout_cap: float | None = None        # most that can be withdrawn at once; None = no cap
     profit_split: float = 1.0              # the trader's share of a withdrawal
+    reset_fee: float | None = None         # paid instead of eval_fee for the attempt after a failed one; None = eval_fee again
+    funded_drawdown_lock: float | None = None      # None = same as drawdown_lock
+    payout_share: float = 1.0              # most that can be withdrawn at once, as a share of the profit in the account
+    payout_cycle_multiple: float | None = None     # most that can be withdrawn at once, as a multiple of the profit since the last payout
+    payout_min_amount: float = 0.0         # smallest payout the firm accepts
+    payout_min_cycle_profit: float = 0.0   # profit needed since the last payout
+    payout_consistency: float | None = None        # the largest day since the last payout may be at most this share of the profit since then
+    payout_caps: tuple = ()                # caps for the 1st, 2nd, ... payout; the last one repeats. Used instead of payout_cap
+    max_payouts: int | None = None         # the account ends after this many payouts
+    payout_moves_limit: float | None = None        # a payout moves the loss limit up to account_size + this
+    firm: str = ""                         # the firm, plan and largest position in mini contracts: shown, not simulated
+    plan: str = ""
+    max_contracts: float | None = None
+    fee_note: str = ""                     # set when the fee could not be read on the firm's own page
+    notes: str = ""                        # what differs from the firm's rules
+    links: tuple = ()                      # the firm's pages the rules were read on
 
     def __post_init__(self):
+        for k in ("payout_caps", "links"):
+            object.__setattr__(self, k, tuple(getattr(self, k) or ()))
         for kind in (self.drawdown_type, self.funded_drawdown_type or self.drawdown_type):
             if kind not in DRAWDOWN_TYPES:
                 raise ValueError(f"drawdown type must be one of {DRAWDOWN_TYPES}")
@@ -72,8 +92,9 @@ class RuleSet:
             raise ValueError("account_size, max_drawdown and profit_target must be positive")
         if not 0 < self.profit_split <= 1:
             raise ValueError("profit_split must be in (0, 1]")
-        if self.consistency is not None and not 0 < self.consistency <= 1:
-            raise ValueError("consistency must be in (0, 1]")
+        for k in ("consistency", "payout_consistency", "payout_share"):
+            if getattr(self, k) is not None and not 0 < getattr(self, k) <= 1:
+                raise ValueError(f"{k} must be in (0, 1]")
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), indent=1)
@@ -90,17 +111,6 @@ class RuleSet:
     def load(path: str) -> "RuleSet":
         with open(path, encoding="utf-8-sig") as f:
             return RuleSet.from_dict(json.load(f))
-
-
-_EX = "illustrative example, not the rules of any firm"
-EXAMPLES = {r.name: r for r in [
-    RuleSet("example_50k_eod", "2026-01-01", _EX, 50_000, 3_000, 2_000, "trailing_eod", 0.0, None, False, 2, 0.5, 100.0, False, None, 0.0,
-            payout_min_profit=2_500, payout_buffer=2_000, payout_min_winning_days=5, winning_day_amount=150, payout_interval_days=5, payout_cap=2_000, profit_split=0.9),
-    RuleSet("example_50k_static", "2026-01-01", _EX, 50_000, 3_000, 2_500, "static", None, 1_100, False, 5, None, 150.0, True, None, 100.0,
-            payout_min_profit=1_000, payout_buffer=500, payout_interval_days=10, payout_cap=None, profit_split=0.8),
-    RuleSet("example_100k_intraday", "2026-01-01", _EX, 100_000, 6_000, 3_000, "trailing_intraday", 0.0, 2_200, True, 0, 0.4, 200.0, False, 30, 0.0,
-            payout_min_profit=3_100, payout_buffer=3_100, payout_min_winning_days=0, payout_interval_days=8, payout_cap=2_500, profit_split=1.0),
-]}
 
 
 def daily_extremes(result: engine.Result) -> pd.DataFrame:
@@ -181,6 +191,12 @@ class _Stage:
             self._raise_floor(self.bal)
         return False, net
 
+    def fix(self, limit, for_good):
+        """After a payout: the loss limit is at `limit`, and stays there when the firm says so."""
+        self.floor = limit
+        if for_good:
+            self.kind = "static"
+
     def _raise_floor(self, level):
         if level > self.peak:
             self.peak = level
@@ -190,10 +206,11 @@ class _Stage:
             self.floor = max(self.floor, floor)
 
 
-def evaluate(days: np.ndarray, rules: RuleSet) -> dict:
-    """One evaluation attempt on a sequence of days (n x 3: net, low, high). Outcome: pass, fail or unfinished."""
+def evaluate(days: np.ndarray, rules: RuleSet, again: bool = False) -> dict:
+    """One evaluation attempt on a sequence of days (n x 3: net, low, high). Outcome: pass, fail or unfinished.
+    again: the attempt before this one failed, so the reset fee applies when the firm has one."""
     st = _Stage(rules.account_size, rules.drawdown_type, rules.max_drawdown, rules.drawdown_lock, rules.daily_loss_limit, rules.daily_loss_fails)
-    traded, best, fees = 0, 0.0, rules.eval_fee
+    traded, best, fees = 0, 0.0, rules.reset_fee if again and rules.reset_fee is not None else rules.eval_fee
     for k, (net, low, high) in enumerate(days, 1):
         if rules.eval_fee_monthly and k > 1 and (k - 1) % 21 == 0:
             fees += rules.eval_fee
@@ -212,30 +229,48 @@ def evaluate(days: np.ndarray, rules: RuleSet) -> dict:
     return {"outcome": "unfinished", "days": len(days), "fees": fees, "profit": st.bal - rules.account_size}
 
 
+def _payout(rules: RuleSet, profit: float, cycle: float, best: float, wins: int, since: int, done: int) -> float:
+    """The most that can be withdrawn today, or 0 when a payout is not allowed yet."""
+    if (profit < rules.payout_min_profit or cycle < rules.payout_min_cycle_profit or wins < rules.payout_min_winning_days or since < rules.payout_interval_days
+            or (rules.payout_consistency is not None and best > rules.payout_consistency * cycle)):
+        return 0.0
+    amount = min(profit - rules.payout_buffer, profit * rules.payout_share)
+    cap = rules.payout_caps[min(done, len(rules.payout_caps) - 1)] if rules.payout_caps else rules.payout_cap
+    if cap is not None:
+        amount = min(amount, cap)
+    if rules.payout_cycle_multiple is not None:
+        amount = min(amount, rules.payout_cycle_multiple * cycle)
+    return amount if amount > 0 and amount >= rules.payout_min_amount else 0.0
+
+
 def funded(days: np.ndarray, rules: RuleSet) -> dict:
-    """A funded account on a sequence of days, until it is lost or the days run out. Payouts are taken as soon as allowed."""
-    st = _Stage(rules.account_size, rules.funded_drawdown_type or rules.drawdown_type, rules.funded_max_drawdown or rules.max_drawdown, rules.drawdown_lock,
+    """A funded account on a sequence of days, until it is lost, has made its last payout, or the days run out. Payouts
+    are taken as soon as allowed."""
+    st = _Stage(rules.account_size, rules.funded_drawdown_type or rules.drawdown_type, rules.funded_max_drawdown or rules.max_drawdown,
+                rules.funded_drawdown_lock if rules.funded_drawdown_lock is not None else rules.drawdown_lock,
                 rules.funded_daily_loss_limit if rules.funded_daily_loss_limit is not None else rules.daily_loss_limit, rules.daily_loss_fails)
-    paid, payouts, first, wins, since = 0.0, 0, None, 0, 0
+    paid, payouts, first, wins, since, best, base = 0.0, 0, None, 0, 0, 0.0, st.bal
     for k, (net, low, high) in enumerate(days, 1):
         before = st.bal
         lost, _ = st.day(net, low, high)
         if lost:
-            return {"lost": True, "days": k, "paid": float(paid), "payouts": payouts, "first_payout_day": first}
+            return {"lost": True, "finished": False, "days": k, "paid": float(paid), "payouts": payouts, "first_payout_day": first}
+        got = st.bal - before
         since += 1
-        wins += (st.bal - before) >= rules.winning_day_amount and (st.bal - before) > 0
-        profit = st.bal - rules.account_size
-        amount = profit - rules.payout_buffer
-        if rules.payout_cap is not None:
-            amount = min(amount, rules.payout_cap)
-        if (profit >= rules.payout_min_profit and amount > 0 and wins >= rules.payout_min_winning_days and since >= rules.payout_interval_days
-                and st.bal - amount > st.floor):
+        wins += got >= rules.winning_day_amount and got > 0
+        best = max(best, got)
+        amount = _payout(rules, st.bal - rules.account_size, st.bal - base, best, wins, since, payouts)
+        limit = st.floor if rules.payout_moves_limit is None else max(st.floor, rules.account_size + rules.payout_moves_limit)
+        if amount and st.bal - amount > limit:
             st.bal -= amount
+            st.fix(limit, rules.payout_moves_limit is not None)
             paid += amount * rules.profit_split
             payouts += 1
             first = first or k
-            wins, since = 0, 0
-    return {"lost": False, "days": len(days), "paid": float(paid), "payouts": payouts, "first_payout_day": first}
+            wins, since, best, base = 0, 0, 0.0, st.bal
+            if rules.max_payouts is not None and payouts >= rules.max_payouts:
+                return {"lost": False, "finished": True, "days": k, "paid": float(paid), "payouts": payouts, "first_payout_day": first}
+    return {"lost": False, "finished": False, "days": len(days), "paid": float(paid), "payouts": payouts, "first_payout_day": first}
 
 
 def _resample(days: np.ndarray, n: int, block: int, rng: np.random.Generator) -> np.ndarray:
@@ -245,32 +280,38 @@ def _resample(days: np.ndarray, n: int, block: int, rng: np.random.Generator) ->
     return days[idx]
 
 
-def simulate(daily, rules: RuleSet, size: float = 1.0, months: int = 12, paths: int = 1000, block: int = 5, seed: int = 0) -> dict:
+def simulate(daily, rules: RuleSet, size: float = 1.0, months: int = 12, paths: int = 1000, block: int = 5, seed: int = 0,
+             funded_size: float | None = None) -> dict:
     """Runs `paths` resampled futures of `months` (21 trading days each) through the whole business: buy an evaluation,
     buy another after a failure, trade the funded account after a pass, take payouts, start over when it is lost.
 
     daily: a Series of daily P&L, or the frame from daily_extremes(result) so intraday limits see intraday swings.
-    size:  multiplier applied to the P&L (contracts per signal)."""
-    days = _days(daily) * size
+    size:  multiplier applied to the P&L (contracts per signal).
+    funded_size: a different multiplier once the account is funded (None = size)."""
+    if rules.eval_fee is None:
+        raise ValueError(f"enter the evaluation price of {rules.name} (eval_fee) first: {rules.fee_note}")
+    history = _days(daily)
+    days, share = history * size, (size if funded_size is None else funded_size) / size
     if len(days) < 20:
         raise ValueError("need at least 20 days of history")
     horizon, rng = months * 21, np.random.default_rng(seed)
     cash, first_pay, attempts, passes, pass_days, funded_lost, funded_n, payouts, fees_all = [], [], 0, 0, [], 0, 0, [], []
     for _ in range(paths):
         path = _resample(days, horizon, block, rng)
-        t, money, fees, first, n_pay = 0, 0.0, 0.0, None, 0
+        t, money, fees, first, n_pay, again = 0, 0.0, 0.0, None, 0, False
         while t < horizon:
-            e = evaluate(path[t:], rules)
+            e = evaluate(path[t:], rules, again)
             fees += e["fees"]
             if e["outcome"] == "unfinished":
                 break
             attempts += 1
             t += e["days"]
-            if e["outcome"] == "fail":
+            again = e["outcome"] == "fail"
+            if again:
                 continue
             passes += 1
             pass_days.append(e["days"])
-            f = funded(path[t:], rules)
+            f = funded(path[t:] * share, rules)
             funded_n += 1
             funded_lost += f["lost"]
             money += f["paid"]
@@ -284,7 +325,7 @@ def simulate(daily, rules: RuleSet, size: float = 1.0, months: int = 12, paths: 
         first_pay.append(first)
     cash, got = np.array(cash), [d for d in first_pay if d is not None]
     return {
-        "rules": rules.name, "size": size, "months": months, "paths": paths,
+        "rules": rules.name, "size": size, "funded_size": size if funded_size is None else funded_size, "months": months, "paths": paths,
         "pass_rate": passes / attempts if attempts else 0.0, "median_days_to_pass": float(np.median(pass_days)) if pass_days else None,
         "attempts_per_path": attempts / paths, "funded_loss_rate": funded_lost / funded_n if funded_n else None,
         "p_payout": len(got) / paths, "median_days_to_first_payout": float(np.median(got)) if got else None,

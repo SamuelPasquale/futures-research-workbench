@@ -6,7 +6,7 @@ import urllib.request
 
 import pytest
 
-from futures_workbench import account, synth, ui
+from futures_workbench import firms, synth, ui
 from tests.test_workspace import STRATEGY
 
 
@@ -25,7 +25,7 @@ def send(bench, name, content: bytes):
 def test_info_lists_what_the_workspace_holds(bench):
     info = bench.info()
     assert "SYNES_1m.csv.gz" in info["datasets"] and "notes.txt" not in info["datasets"] and {"orb", "sma_cross", "donchian"} <= set(info["strategies"])
-    assert all("not the rules of any firm" in info["rules"][r]["source"] for r in info["example_rules"])
+    assert all(info["rules"][r]["firm"] and info["rules"][r]["links"] for r in info["included_rules"])
     assert "tick" not in [p["name"] for p in info["strategies"]["orb"]["params"]]
     json.dumps(info)
 
@@ -49,11 +49,11 @@ def test_run_to_saved_result_to_portfolio_to_account(bench):
     assert sum(d["net"]) == pytest.approx(out["metrics"]["net"], abs=1) and len(d["dates"]) == out["metrics"]["sessions"]
     items = [{"key": key, "size": 1}]
     # one result at size 1 is the same account problem as the run itself
-    run = bench.simulate_account({"trial": out["trial"], "rules": "example_50k_eod", "sizes": "2,1", "months": 6})
-    book = bench.simulate_account({"items": items, "rules": "example_50k_eod", "sizes": "1,2", "months": 6})
+    run = bench.simulate_account({"trial": out["trial"], "rules": "LucidFlex 50K", "sizes": "2,1", "months": 6})
+    book = bench.simulate_account({"items": items, "rules": "LucidFlex 50K", "sizes": "1,2", "months": 6})
     assert [r["size"] for r in run["rows"]] == [1.0, 2.0] and run["rows"] == book["rows"]
     # doubling the portfolio's size and simulating at 1 is the same as simulating at 2
-    double = bench.simulate_account({"items": [{"key": key, "size": 2}], "rules": "example_50k_eod", "sizes": "1", "months": 6})["rows"][0]
+    double = bench.simulate_account({"items": [{"key": key, "size": 2}], "rules": "LucidFlex 50K", "sizes": "1", "months": 6})["rows"][0]
     assert {**double, "size": 2.0} == book["rows"][1]
     assert "sma SYNES" in bench.report({"items": items, "title": "<b>"})["html"] and "<title><b>" not in bench.report({"items": items, "title": "<b>"})["html"]
     assert "random trades" not in bench.report({"items": items})["html"]
@@ -117,10 +117,50 @@ def test_strategy_file_trade_list_and_rules_from_the_page(bench):
     assert seen["trades"] == 26 and seen["net"] == 13 * 100 - 13 * 40 and "closed profit only" in seen["findings"][0]["message"]
     assert bench.add(ask)["added"] == ["from NT"]
 
-    raw = {**json.loads(account.EXAMPLES["example_50k_static"].to_json()), "name": "mine", "as_of": "2026-01-02", "source": "test"}
+    raw = {**json.loads(firms.RULES["LucidFlex 50K"].to_json()), "name": "mine", "as_of": "2026-01-02", "source": "test"}
     assert bench.add({"token": send(bench, "r.json", json.dumps(raw).encode()), "kind": "rules"})["added"] == ["mine"]
     with pytest.raises(ValueError, match="JSON"):
         bench.preview({"token": send(bench, "r.json", b"{"), "kind": "rules"})
+
+
+def test_strategy_made_from_choices_then_edited(bench):
+    choices = {"entry": "new high or low", "minutes": "60", "stop": 8, "target_r": 1.5, "direction": "long"}
+    seen = bench.build_strategy({"name": "hour high", "choices": choices, "preview": True})
+    assert "last 60 minutes" in seen["about"] and "hour high" not in bench.info()["strategies"]
+    assert bench.build_strategy({"name": "hour high", "choices": choices})["added"] == ["hour high"]
+    info = bench.info()["strategies"]["hour high"]
+    assert info["built"] and bench.run({"data": "SYNES_1m.csv.gz", "strategy": "hour high", "check_causal": True})["lookahead"] == []
+    with pytest.raises(ValueError, match="already"):
+        bench.build_strategy({"name": "hour high", "choices": choices})
+    assert bench.build_strategy({"name": "hour high", "choices": {**choices, "minutes": 90}, "replace": True})["added"] == ["hour high"]
+    code = bench.strategy_source({"name": "hour high"})
+    assert "minutes: int = 90" in code["source"]
+    bench.write_strategy({"file": code["file"], "source": code["source"].replace("= 90", "= 45"), "replace": True})
+    assert bench.run({"data": "SYNES_1m.csv.gz", "strategy": "hour high"})["params"]["minutes"] == 45
+    for bad in ("../outside", "a/b", ""):
+        with pytest.raises(ValueError):
+            bench.write_strategy({"file": bad, "source": STRATEGY})
+    assert "class OpeningRangeBreakout" in bench.strategy_source({"name": "orb"})["source"]
+    with pytest.raises(ValueError):
+        bench.strategy_source({"file": "../../notes.txt"})
+
+
+def test_every_variation_is_counted_as_a_trial(bench):
+    before = bench.ledger()["entries"]
+    out = bench.vary({"data": "SYNES_1m.csv.gz", "strategy": "orb", "vary": {"range_minutes": "15, 30", "target_r": "1, 2, 3"}})
+    assert bench.ledger()["entries"] == before + 6 and len(out["rows"]) == 6
+    json.dumps(out, allow_nan=False)
+    with pytest.raises(ValueError):
+        bench.vary({"data": "SYNES_1m.csv.gz", "strategy": "orb", "vary": {"range_minutes": ",".join(str(i) for i in range(1, 200))}})
+
+
+def test_rules_and_notes_entered_on_the_page(bench):
+    raw = {**json.loads(firms.RULES["Topstep Standard 50K"].to_json()), "name": "My account", "eval_fee": 60}
+    assert bench.save_rules({"rules": raw})["added"] == ["My account"] and bench.info()["rules"]["My account"]["eval_fee"] == 60
+    bench.save_note({"name": "Night idea", "status": "Idea", "note": "x"})
+    assert "Night idea" in bench.info()["notes"]
+    bench.save_note({"name": "Night idea", "remove": True})
+    assert "Night idea" not in bench.info()["notes"]
 
 
 def test_an_error_inside_a_strategy_names_the_file(bench):
@@ -147,7 +187,7 @@ def test_server_answers_this_page_only(bench):
 
     try:
         status, body = call("/")
-        assert status == 200 and b"futures-workbench" in body and not any(m in body for m in (b"/*DEMO*/", b"/*CSS*/", b"/*CORE*/", b"/*APP*/", b"{{VERSION}}"))
+        assert status == 200 and b"Futures Research Workbench" in body and not any(m in body for m in (b"/*DEMO*/", b"/*CSS*/", b"/*FONT*/", b"/*CORE*/", b"/*APP*/", b"{{VERSION}}"))
         assert json.loads(call("/api/info")[1])["mode"] == "local"
         assert call("/api/info", headers={"Host": "example.com"})[0] == 403
         assert call("/api/info", headers={"Origin": "https://example.com"})[0] == 403
@@ -167,10 +207,10 @@ def test_server_answers_this_page_only(bench):
 
 def test_demo_is_static_synthetic_and_self_contained(tmp_path):
     files = ui.build_demo(str(tmp_path), start="2022-01-03", end="2022-02-28", paths=5)
-    assert "index.html" in files and len(files) == 21 and "sample_portfolio.html" in files     # the page, 14 backtests, 5 sample results, 1 portfolio
-    assert all("Synthetic prices with no edge" in (tmp_path / f).read_text(encoding="utf-8") for f in files if f.endswith(("_SYNES.html", "_SYNNQ.html")))
+    assert "index.html" in files and len(files) == 23     # the page, 14 backtests, 6 sample results, 2 portfolios
+    assert all("These prices were made up at random" in (tmp_path / f).read_text(encoding="utf-8") for f in files if f.endswith(("_SYNES.html", "_SYNNQ.html")))
     page = (tmp_path / "index.html").read_text()
-    assert "SYNTHETIC" in page and '"mode":"demo"' in page and "https://" not in page and str(tmp_path) not in page
+    assert "made up" in page and '"mode":"demo"' in page and str(tmp_path) not in page
     assert page.replace("http://www.w3.org/2000/svg", "").count("http://") == 0
     for name in files:
         text = (tmp_path / name).read_text()

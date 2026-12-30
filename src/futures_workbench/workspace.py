@@ -4,6 +4,7 @@
     strategies/    your strategy files (.py)
     results/       saved backtests and imported trade lists: one row per day, plus the original trade list
     rules/         prop account rule sets (.json)
+    notes.json     the status and notes of each strategy
     portfolios.json
     removed/       files removed from the page; nothing is deleted
 
@@ -25,19 +26,20 @@ import types
 
 import pandas as pd
 
-from . import account, data, engine
+from . import account, data, engine, firms
 from .strategies import shared
 
 BAR_SUFFIXES = (".csv", ".csv.gz", ".parquet")
-_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._+()-]{0,79}")
+_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._+()&,-]{0,79}")
 _HIDDEN_PARAMS = ("name", "tick")
+STATUSES = ("Idea", "Testing", "Ready", "Running", "Retired")
 
 
 def safe_name(text: str, what: str = "name") -> str:
     """A name that is also safe as a file name: no folders, no leading dot, nothing the file system treats specially."""
     text = str(text).strip()
     if not _NAME.fullmatch(text) or text.endswith("."):
-        raise ValueError(f"{what} {text[:80]!r} is not usable: start with a letter or number, then letters, numbers, spaces and . _ + - ( ) only")
+        raise ValueError(f"{what} {text[:80]!r} is not usable: start with a letter or number, then letters, numbers, spaces and . , _ + - & ( ) only")
     return text
 
 
@@ -259,6 +261,37 @@ class Workspace:
             os.remove(target)                                # it never loaded, so it was never part of the workspace
             raise
 
+    def save_strategy(self, source: str, filename: str) -> list[str]:
+        """Writes a strategy file from the page, over an earlier version of it if there is one. The earlier version is moved
+        to removed/, and put back when the new one does not load."""
+        filename = safe_name(filename, "file name")
+        if not os.path.exists(self.path("strategies", filename)):
+            return self.add_strategy(source, filename)
+        if not outline(source, filename):
+            raise ValueError(f"{filename} has no class with an orders(bars) method")
+        kept = self.remove("strategies", filename)
+        try:
+            return self.add_strategy(source, filename)
+        except ValueError:
+            shutil.copyfile(os.path.join(kept, filename), self.path("strategies", filename))
+            raise
+
+    def notes(self) -> dict:
+        """Strategy name -> {status, note}. A name without a strategy file is an idea that has not been written yet."""
+        return self._json("notes.json", default={}) or {}
+
+    def save_note(self, name: str, status: str, note: str) -> None:
+        name, notes = safe_name(name), self.notes()
+        if status not in STATUSES:
+            raise ValueError(f"status must be one of {', '.join(STATUSES)}")
+        if len(note) > 5000:
+            raise ValueError("notes can have up to 5,000 characters")
+        notes[name] = {"status": status, "note": note}
+        self._write_json(notes, "notes.json")
+
+    def drop_note(self, name: str) -> None:
+        self._write_json({k: v for k, v in self.notes().items() if k != name}, "notes.json")
+
     # results: what a portfolio is built from
     def results(self) -> list[dict]:
         return [{"key": f[:-5], **self._json("results", f)} for f in self._files("results", ".json")]
@@ -326,7 +359,7 @@ class Workspace:
 
     # rule sets
     def rules(self) -> dict:
-        out = dict(account.EXAMPLES)
+        out = dict(firms.RULES)
         for f in self._files("rules", ".json"):
             try:
                 out[f[:-5]] = account.RuleSet.load(self.path("rules", f))
@@ -337,14 +370,15 @@ class Workspace:
     def add_rules(self, raw: dict) -> str:
         rules = account.RuleSet.from_dict(raw)
         name = safe_name(rules.name, "rule set name")
-        if name in account.EXAMPLES:
-            raise ValueError(f"{name} is the name of a built-in example; change the name field in the file")
+        if name in firms.RULES:
+            raise ValueError(f"{name} is the name of an included account; use another name")
         with open(self._new("rules", name + ".json"), "w", encoding="utf-8") as f:
             f.write(rules.to_json())
         return name
 
     # removing: files are moved, never deleted
-    def remove(self, kind: str, key: str) -> None:
+    def remove(self, kind: str, key: str) -> str:
+        """Moves the files of one item to removed/ and returns the folder they are in."""
         key = safe_name(key)
         names = {"data": ("data", [key]), "strategies": ("strategies", [key]), "rules": ("rules", [key + ".json"]),
                  "results": ("results", [key + ".json", key + ".daily.csv", key + ".trades.csv"])}
@@ -362,6 +396,7 @@ class Workspace:
         os.makedirs(self.path("removed", stamp), exist_ok=True)
         for f in present:
             shutil.move(self.path(sub, f), self.path("removed", stamp, f))
+        return self.path("removed", stamp)
 
 
 def book_days(frames: dict, sizes: dict) -> pd.DataFrame:

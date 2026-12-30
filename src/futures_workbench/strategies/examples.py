@@ -29,7 +29,7 @@ def _hhmm(text: str) -> int:
 
 @dataclass
 class OpeningRangeBreakout:
-    """Opening range breakout: a stop entry above and below the first minutes of the cash session, one of them at most.
+    """Trades in the direction price takes when it leaves the range of the first minutes after the 09:30 open.
 
     Uses: stop entries, an OCO pair, absolute stop and target prices, order expiry."""
     range_minutes: int = 15
@@ -65,7 +65,7 @@ class OpeningRangeBreakout:
 
 @dataclass
 class MovingAverageCross:
-    """Moving-average crossover on 1-minute closes, traded in the cash session only.
+    """Buys when a short average of the price rises above a longer one, and sells short when it falls below.
 
     Uses: market entries, stops and targets in ticks, back-adjusted prices for an indicator that spans sessions."""
     fast: int = 30
@@ -97,8 +97,7 @@ class MovingAverageCross:
 
 @dataclass
 class DonchianBreakout:
-    """Daily channel breakout: enter when the cash session trades beyond the highest high or lowest low of the previous
-    sessions, with a stop sized from their average range, flat by the close.
+    """Trades in the direction price takes when it passes its highest or lowest point of the last days.
 
     Uses: levels carried across sessions and rolls (adjusted levels converted back to traded prices), volatility-sized stops."""
     lookback: int = 20

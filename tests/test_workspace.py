@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from futures_workbench import account, data, engine, portfolio, sample, stats, synth, workspace as W
+from futures_workbench import account, data, engine, firms, portfolio, sample, stats, synth, workspace as W
 
 STRATEGY = '''
 from __future__ import annotations
@@ -130,8 +130,8 @@ def test_book_days_adds_sizes_and_is_cautious_about_the_low():
 
 
 def test_rule_sets_from_files(ws):
-    raw = json.loads(account.EXAMPLES["example_50k_eod"].to_json())
-    with pytest.raises(ValueError, match="built-in"):
+    raw = json.loads(firms.RULES["LucidFlex 50K"].to_json())
+    with pytest.raises(ValueError, match="included account"):
         ws.add_rules(raw)
     assert ws.add_rules({**raw, "name": "mine", "as_of": "2026-01-02", "source": "test"}) == "mine"
     assert ws.rules()["mine"].as_of == "2026-01-02"
@@ -190,3 +190,22 @@ def test_files_saved_on_windows(tmp_path, ws):
     with pytest.raises(ValueError, match="UTF-8") as e:
         portfolio.load_trades(str(other))
     assert str(tmp_path) not in str(e.value)
+
+
+def test_a_changed_strategy_replaces_the_old_file_only_when_it_works(ws):
+    ws.add_strategy(STRATEGY, "mine.py")
+    with pytest.raises((ValueError, SyntaxError)):
+        ws.save_strategy(STRATEGY.replace("def orders", "def order_list"), "mine.py")
+    assert Path(ws.path("strategies", "mine.py")).read_text() == STRATEGY and "every_day" in ws.strategies()[0]
+    assert ws.save_strategy(STRATEGY.replace("1380", "690"), "mine.py") == ["every_day"]
+    assert ws.strategies()[0]["every_day"]["cls"]().every == 690
+
+
+def test_notes_keep_ideas_and_the_status_of_a_strategy(ws):
+    ws.save_note("Gap idea", "Idea", "Look at large gaps.")
+    ws.save_note("orb", "Testing", "")
+    assert ws.notes()["Gap idea"]["note"] == "Look at large gaps." and ws.notes()["orb"]["status"] == "Testing"
+    with pytest.raises(ValueError):
+        ws.save_note("orb", "Winning", "")
+    ws.drop_note("Gap idea")
+    assert set(ws.notes()) == {"orb"}

@@ -13,8 +13,11 @@ across sites without permission. This matters because a strategy file added here
 """
 from __future__ import annotations
 
+import base64
 import collections
 import dataclasses
+import inspect
+import itertools
 import json
 import math
 import os
@@ -28,12 +31,13 @@ from urllib.parse import parse_qs, urlsplit
 
 import pandas as pd
 
-from .. import __version__, account, data, engine, portfolio, research, sample, strategies as _strategies, synth, tearsheet
-from ..workspace import Workspace, book_days, coerce_params, outline, strategy_params
-from ..strategies import shared
+from .. import __version__, account, data, engine, firms, portfolio, research, sample, stats, strategies as _strategies, synth, tearsheet
+from ..workspace import STATUSES, Workspace, book_days, coerce_params, outline, strategy_params
+from ..strategies import builder, shared
 
 MAX_JSON, MAX_UPLOAD = 1_000_000, 2_000_000_000
 SIZES = "0.5,1,1.5,2,3"
+MAX_VARIATIONS = 60
 
 
 def _finite(d: dict) -> dict:
@@ -42,7 +46,7 @@ def _finite(d: dict) -> dict:
 
 
 def _days_json(frame: pd.DataFrame) -> dict:
-    return {"dates": [str(d) for d in frame.index], **{c: [round(float(v), 2) for v in frame[c]] for c in ("net", "low", "high")}}
+    return {"dates": [str(d) for d in frame.index], **{c: [round(float(v), 2) + 0.0 for v in frame[c]] for c in ("net", "low", "high")}}
 
 
 class Workbench:
@@ -61,11 +65,13 @@ class Workbench:
     def info(self) -> dict:
         with self._lock:
             found, files = self.ws.strategies()
-            info = {name: {"doc": (s["cls"].__doc__ or "").strip().split("\n")[0], "params": strategy_params(s["cls"]), "file": s["file"]} for name, s in found.items()}
+            info = {name: {"doc": (s["cls"].__doc__ or "").strip().split("\n")[0], "params": strategy_params(s["cls"]), "file": s["file"],
+                           "title": getattr(s["cls"], "title", None) if s["file"] is None else None, "built": issubclass(s["cls"], builder.BuiltStrategy)} for name, s in found.items()}
             own = set(self.ws._files("data", (".csv", ".gz", ".parquet")))
             return {"version": __version__, "mode": "local", "workspace": self.ws.root, "datasets": list(self.ws.datasets()), "own_datasets": sorted(own),
                     "strategies": info, "strategy_files": files, "results": self.ws.results(), "portfolios": self.ws.portfolios(),
-                    "rules": {k: dataclasses.asdict(r) for k, r in self.ws.rules().items()}, "example_rules": list(account.EXAMPLES),
+                    "rules": {k: dataclasses.asdict(r) for k, r in self.ws.rules().items()}, "included_rules": list(firms.RULES),
+                    "notes": self.ws.notes(), "statuses": STATUSES,
                     "instruments": {k: [i.tick, i.point_value] for k, i in engine.INSTRUMENTS.items()},
                     "defaults": {"commission": 2.0, "slip": 1.0, "sizes": SIZES, "months": 12},
                     "holdout_start": self.holdout_start, "ledger": os.path.basename(self.ledger_path)}
@@ -115,7 +121,7 @@ class Workbench:
                 raise ValueError(f"{found[name]['file']} failed: {type(e).__name__}: {e}") from e
             card = research.card_text(study.report(result))
             out = {"strategy": name, "data": str(req.get("data")), "params": strat.params, "metrics": _finite(result.metrics()),
-                   "trial": int(result.meta["ledger_seq"]), "lookahead": lookahead, "tearsheet": tearsheet.render(result, card_text=card)}
+                   "trial": int(result.meta["ledger_seq"]), "lookahead": lookahead, "days": _days_json(account.daily_extremes(result)), "tearsheet": tearsheet.render(result, card_text=card)}
             self._recent[out["trial"]] = (result, out)
             while len(self._recent) > 10:
                 self._recent.popitem(last=False)
@@ -136,6 +142,92 @@ class Workbench:
             meta = {"kind": "backtest", "strategy": out["strategy"], "params": out["params"], "data": out["data"], "trial": out["trial"], "trades": out["metrics"]["trades"],
                     "costs": f"{c.commission_per_side:g} per side, {c.market_slip_ticks:g} tick(s) slippage", "intraday": True, "lookahead_failed": bool(out["lookahead"])}
             return {"key": self.ws.add_result(req.get("name") or f"{out['strategy']} {out['trial']}", account.daily_extremes(result), meta, trades=result.trades)}
+
+    def vary(self, req: dict) -> dict:
+        """Every combination of a few values of one or two settings. Each one is a trial in the ledger, and the best is
+        judged against all of them."""
+        name = str(req.get("strategy", ""))
+        with self._lock:
+            found, _ = self.ws.strategies()
+            if name not in found:
+                raise ValueError(f"unknown strategy {name!r}")
+            cls, raw = found[name]["cls"], req.get("vary") or {}
+            if not 1 <= len(raw) <= 2:
+                raise ValueError("choose one or two settings to vary")
+            base = coerce_params(cls, {k: v for k, v in (req.get("params") or {}).items() if k not in raw})
+            grid = {}
+            for key, text in raw.items():
+                values = [coerce_params(cls, {key: v.strip()}).get(key) for v in str(text).split(",") if v.strip()]
+                grid[key] = list(dict.fromkeys(values))
+            total = math.prod(len(v) for v in grid.values())
+            if not 2 <= total <= MAX_VARIATIONS:
+                raise ValueError(f"that makes {total} variations; 2 to {MAX_VARIATIONS} can be tested at once")
+            for values in itertools.product(*grid.values()):     # a wrong combination is refused before any of them is recorded
+                made = cls(**base, **dict(zip(grid, values)))
+                if hasattr(made, "check"):
+                    made.check()
+            slip = float(req.get("slip", 1.0))
+            study = research.Study(self.ledger_path, self.holdout_start, engine.CostModel(float(req.get("commission", 2.0)), slip, slip))
+            sweep = study.sweep(lambda **kw: cls(**base, **kw), grid, self._load(str(req.get("data", ""))), family=cls().name)
+            best = sweep.best()
+            seq = int(sweep.table["ledger_seq"].iat[best])
+            trials = study.ledger.of("trial", cls().name)
+            daily = sweep.daily.iloc[:, best].to_numpy(float)
+            sharpes = pd.Series([t["sharpe_daily"] for t in trials], dtype=float)
+            corrected = stats.deflated_sharpe(stats.sharpe(daily), len(daily), len(trials), float(sharpes.var(ddof=1)), *stats.moments(daily)) if daily.std() > 0 else {"dsr": None, "sr0": None}
+            overfit = sweep.pbo()["pbo"] if len(sweep.daily) >= 40 else None
+        return {"strategy": name, "vary": grid, "rows": json.loads(sweep.table.to_json(orient="records")), "best": best, "trial": seq, "trials": len(trials),
+                **_finite({"real": corrected["dsr"], "luck": None if corrected["sr0"] is None else corrected["sr0"] * math.sqrt(252), "overfit": overfit})}
+
+    # writing strategies
+    def strategy_source(self, req: dict) -> dict:
+        """The code of a strategy, and its choices when it was made on the Strategies page."""
+        with self._lock:
+            found, files = self.ws.strategies()
+            name, file = str(req.get("name", "")), str(req.get("file", ""))
+            if name in found:
+                s = found[name]
+                if s["file"] is None:
+                    return {"file": None, "source": inspect.getsource(s["cls"])}
+                file = s["file"]
+            elif file not in [f["file"] for f in files]:     # a file that does not load can still be opened and corrected
+                raise ValueError(f"unknown strategy {name or file!r}")
+            with open(self.ws.path("strategies", file), encoding="utf-8") as f:
+                return {"file": file, "source": f.read()}
+
+    def write_strategy(self, req: dict) -> dict:
+        """Saves code from the editor. The file runs here for the first time, as with an uploaded one."""
+        file = str(req.get("file", "")).strip()
+        file += "" if file.endswith(".py") else ".py"
+        with self._lock:
+            if not req.get("replace") and os.path.exists(self.ws.path("strategies", os.path.basename(file))):
+                raise ValueError(f"{file} already exists; use another name")
+            return {"file": file, "added": self.ws.save_strategy(str(req.get("source", "")), file)}
+
+    def build_strategy(self, req: dict) -> dict:
+        """Makes a strategy from the choices on the page and saves it as a Python file. With preview, it is only described."""
+        name = str(req.get("name", "")).strip()
+        made = builder.from_choices(name, req.get("choices") or {})
+        if req.get("preview"):
+            return {"about": builder.describe(made), "source": builder.source(made)}
+        with self._lock:
+            found, _ = self.ws.strategies()
+            if name in found and not req.get("replace"):
+                raise ValueError(f"there is already a strategy named {name!r}")
+            return self.write_strategy({"file": (found[name]["file"] if name in found and found[name]["file"] else name), "source": builder.source(made), "replace": req.get("replace")})
+
+    def save_note(self, req: dict) -> dict:
+        with self._lock:
+            if req.get("remove"):
+                self.ws.drop_note(str(req.get("name", "")))
+            else:
+                self.ws.save_note(str(req.get("name", "")), str(req.get("status", "")), str(req.get("note", "")))
+        return {"ok": True}
+
+    def save_rules(self, req: dict) -> dict:
+        """Account rules entered on the page."""
+        with self._lock:
+            return {"added": [self.ws.add_rules(dict(req.get("rules") or {}))]}
 
     # portfolios and the account simulator
     def simulate_account(self, req: dict) -> dict:
@@ -306,18 +398,27 @@ class Workbench:
 
     def make_sample(self, req: dict) -> dict:
         """Synthetic bars, or the sample results and a portfolio of them. Both are made up; see synth.py and sample.py."""
+        if req.get("kind") == "data":                          # takes a while, so the rest of the page stays usable meanwhile
+            for symbol in sorted(synth.SPECS):
+                file = f"{symbol}_1m.csv.gz"
+                if file not in self.ws.datasets():
+                    with tempfile.TemporaryDirectory(dir=self.ws.root) as tmp:
+                        synth.write(synth.generate(symbol, "2022-01-03", "2023-12-29", 7), os.path.join(tmp, file))
+                        with self._lock:
+                            os.replace(os.path.join(tmp, file), self.ws.path("data", file))
+            return {"ok": True}
         with self._lock:
-            if req.get("kind") == "data":
-                for symbol in sorted(synth.SPECS):
-                    if f"{symbol}_1m.csv.gz" not in self.ws.datasets():
-                        synth.write(synth.generate(symbol, "2022-01-03", "2023-12-29", 7), self.ws.path("data", f"{symbol}_1m.csv.gz"))
-            elif req.get("kind") == "results":
+            if req.get("kind") == "results":
                 have = {r["key"] for r in self.ws.results()}
                 for name, (frame, trades) in sample.generate().items():
                     if name not in have:
                         self.ws.add_result(name, frame, {"kind": "sample", "source": sample.NOTE, "trades": trades, "intraday": True})
+                name, frame, trades, follows = sample.live()
+                if name not in have:
+                    self.ws.add_result(name, frame, {"kind": "import", "source": "made-up sample data", "trades": trades, "intraday": True, "role": "live", "tracks": follows})
                 if not any(p["name"] == "Sample portfolio" for p in self.ws.portfolios()):
                     self.ws.save_portfolio("Sample portfolio", [{"key": k, "size": 1} for k in sample.SPECS])
+                    self.ws.save_portfolio("Sample portfolio, three strategies", [{"key": "Sample trend", "size": 1}, {"key": "Sample reversal", "size": 2}, {"key": "Sample overnight", "size": 2}])
             else:
                 raise ValueError("unknown sample")
         return {"ok": True}
@@ -325,8 +426,9 @@ class Workbench:
 
 # ------------------------------------------------------------------------------------------------------- server
 def _handler(bench: Workbench):
-    gets = {"/api/info": lambda q: bench.info(), "/api/ledger": lambda q: bench.ledger(), "/api/daily": bench.daily}
-    posts = {"/api/run": bench.run, "/api/save_run": bench.save_run, "/api/account": bench.simulate_account, "/api/report": bench.report, "/api/tearsheet": bench.tearsheet, "/api/preview": bench.preview,
+    gets = {"/api/info": lambda q: bench.info(), "/api/ledger": lambda q: bench.ledger(), "/api/daily": bench.daily, "/api/strategy": bench.strategy_source}
+    posts = {"/api/run": bench.run, "/api/vary": bench.vary, "/api/strategy/build": bench.build_strategy, "/api/strategy/write": bench.write_strategy,
+             "/api/note": bench.save_note, "/api/rules": bench.save_rules, "/api/save_run": bench.save_run, "/api/account": bench.simulate_account, "/api/report": bench.report, "/api/tearsheet": bench.tearsheet, "/api/preview": bench.preview,
              "/api/add": bench.add, "/api/remove": bench.remove, "/api/sample": bench.make_sample,
              "/api/portfolio/save": bench.save_portfolio, "/api/portfolio/delete": bench.delete_portfolio}
 
@@ -431,7 +533,7 @@ def build_demo(out_dir: str, start: str = "2022-01-03", end: str = "2023-12-29",
     """Writes a read-only copy of the page: the sample portfolio, and each example strategy at its default parameters on
     SYNTHETIC data. Portfolios can be rebuilt and resized in it, since that happens in the page. Returns the files written."""
     os.makedirs(out_dir, exist_ok=True)
-    written, runs, daily, accounts, sheets, backtests = [], {}, {}, {}, {}, {}
+    written, runs, daily, sheets, backtests, sweeps, sources = [], {}, {}, {}, {}, {}, {}
     with tempfile.TemporaryDirectory() as tmp:
         for symbol in sorted(synth.SPECS):
             synth.write(synth.generate(symbol, start, end, seed), os.path.join(tmp, f"{symbol}_1m.csv.gz"))
@@ -444,22 +546,29 @@ def build_demo(out_dir: str, start: str = "2022-01-03", end: str = "2023-12-29",
                 with open(os.path.join(out_dir, sheet), "w", encoding="utf-8") as f:
                     f.write(out.pop("tearsheet"))
                 written.append(sheet)
-                runs[f"{dataset}|{name}"] = {**out, "tearsheet_file": sheet}
+                days = out.pop("days")
+                run = runs[f"{dataset}|{name}"] = {**out, "tearsheet_file": sheet}
                 if out["metrics"]["trades"]:
-                    backtests[bench.save_run({"trial": out["trial"], "name": f"{name} {symbol}"})["key"]] = sheet
-                    accounts[f"trial {out['trial']}"] = {r: bench.simulate_account({"trial": out["trial"], "rules": r}) for r in account.EXAMPLES}
+                    title = f"{shared.BUILT_IN[name].title}, {'S&P 500' if symbol == 'SYNES' else 'Nasdaq-100'}"
+                    run["key"] = bench.save_run({"trial": out["trial"], "name": title})["key"]
+                    backtests[run["key"]] = sheet
+                else:
+                    run["days"] = days
+        for name, grid in (("orb", {"range_minutes": "5, 15, 30, 45, 60", "target_r": "0.75, 1, 1.5, 2, 3"}), ("volatility_breakout", {"k": "0.3, 0.4, 0.5, 0.6, 0.7"})):
+            sweeps[name] = bench.vary({"data": "SYNES_1m.csv.gz", "strategy": name, "vary": grid})
+        sources = {name: bench.strategy_source({"name": name})["source"] for name in shared.BUILT_IN}
         bench.make_sample({"kind": "results"})
         for p in bench.ws.portfolios():
-            accounts[p["name"]] = {r: bench.simulate_account({"items": p["items"], "rules": r}) for r in account.EXAMPLES}
             sheets[f"portfolio {p['name']}"] = (_slug(p["name"]), bench.report({"items": p["items"], "title": f"{p['name']} (random trades with a profit built in)"})["html"])
         for r in bench.ws.results():
             if r["kind"] != "backtest":                      # a backtest already has its own, fuller tear sheet
                 sheets[r["key"]] = (_slug(f"result {r['key']}"), bench.tearsheet({"key": r["key"]})["html"])
             d = _days_json(bench.ws.daily(r["key"]))
-            daily[r["key"]] = {"dates": d["dates"], "net": d["net"]}
+            # whole dollars are enough for the extremes, which are only compared to the limits of an account
+            daily[r["key"]] = {"dates": d["dates"], "net": d["net"], "low": [int(v) for v in d["low"]], "high": [int(v) for v in d["high"]]}
         info = bench.info()
         info.update({"mode": "demo", "ledger": "demo", "workspace": ""})
-        demo = {"info": info, "runs": runs, "ledger": bench.ledger(), "accounts": accounts, "daily": daily, "sheets": {**backtests, **{k: v[0] for k, v in sheets.items()}},
+        demo = {"info": info, "runs": runs, "ledger": bench.ledger(), "daily": daily, "sweeps": sweeps, "sources": sources, "sheets": {**backtests, **{k: v[0] for k, v in sheets.items()}},
                 "note": f"The bars are SYNTHETIC ({start} to {end}, seed {seed}) and the sample results are random trades with a profit built in. "
                         "Nothing here is market data or the result of a real strategy."}
     for name, text in sheets.values():
@@ -486,5 +595,6 @@ def _static(name: str) -> str:
 def page(demo: dict | None = None) -> str:
     """The page as one self-contained file: styles and scripts inside, nothing loaded from anywhere."""
     boot = "null" if demo is None else json.dumps(demo, default=str, separators=(",", ":")).replace("</", "<\\/")
-    html = _static("index.html").replace("{{VERSION}}", __version__).replace("/*CSS*/", _static("app.css"))
+    font = "data:font/woff2;base64," + base64.b64encode(resources.files(__package__).joinpath("static", "archivo.woff2").read_bytes()).decode()
+    html = _static("index.html").replace("{{VERSION}}", __version__).replace("/*CSS*/", _static("app.css").replace("/*FONT*/", font))
     return html.replace("/*CORE*/", _static("core.js")).replace("/*APP*/", _static("app.js")).replace("/*DEMO*/null", boot)

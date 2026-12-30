@@ -42,6 +42,13 @@ def generate(start: str = "2021-01-04", end: str = "2024-12-31", seed: int = 7) 
     return out
 
 
+def live(days: int = 70, seed: int = 8) -> tuple:
+    """(name, frame, trades, the result it follows): made-up actual trades for the page that compares them to a backtest."""
+    frame, _ = generate("2025-01-02", "2025-06-30", seed)["Sample trend"]
+    frame = frame.iloc[:days]
+    return "Actual trades (sample)", frame, int((frame["net"] != 0).sum()), "Sample trend"
+
+
 def _erfinv(x: float) -> float:
     from statistics import NormalDist
     return NormalDist().inv_cdf((x + 1) / 2) / np.sqrt(2)
