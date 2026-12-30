@@ -1,49 +1,123 @@
-"""Tear sheet: one self-contained HTML file for a backtest result or a portfolio. No external scripts, fonts or data."""
+"""Tear sheets: one page per strategy or portfolio, as a self-contained HTML file with a button that saves it as an image.
+
+Every sheet is drawn from a plain dict (see `render_summary`), so results calculated in another program can use the same
+design. `render`, `render_daily` and `render_portfolio` build that dict from a backtest, a daily P&L series and a portfolio.
+"""
 from __future__ import annotations
 
+import base64
+import datetime as dt
 import html
 import json
+from functools import lru_cache
+from importlib import resources
 
 import numpy as np
 import pandas as pd
 
 from . import engine, portfolio as _portfolio, stats
 
+BG, PANEL, EDGE, SHADE, HOLD = "#1b1b1b", "#262626", "#4a4a4a", "#2a2a2a", "#0d3b7a"
+LINE, FALL, LOSS = "#2f8cf0", "#d2601a", "#e8692a"
+WHITE, TEXT, SUB, GRID, ZERO = "#ffffff", "#e6e6e6", "#b5b5b5", "#3a3a3a", "#9a9a9a"
+HOLD_TEXT, GOOD, BAD = "#8fc1ff", "#7fbfff", "#ff9a5c"
+MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
 _CSS = """
-.ts{color-scheme:light;--surface:#ffffff;--page:#f6f6f4;--text:#191919;--muted:#666666;--grid:#e4e4e0;--line:#257de0;--fill:rgba(37,125,224,.12);--dd:#ec4647;--ddfill:rgba(236,70,71,.14);
---s1:#257de0;--s2:#f47230;--s3:#00b894;--s4:#f2a600;--s5:#ee7fac;--s6:#008a17;--s7:#6a4ce2;--s8:#ec4647}
-@media (prefers-color-scheme:dark){.ts{color-scheme:dark;--surface:#191919;--page:#101010;--text:#efefef;--muted:#9c9c9c;--grid:#303030;--line:#338ced;--fill:rgba(51,140,237,.16);--dd:#eb6263;--ddfill:rgba(235,98,99,.18);
---s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--s5:#e24d8b;--s6:#0aac23;--s7:#9887ef;--s8:#eb6263}}
-body{margin:0}.ts{background:var(--page);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:28px 18px 48px}
-.ts .wrap{max-width:980px;margin:0 auto}.ts h1{font-size:1.5rem;margin:0 0 2px}.ts .sub{color:var(--muted);margin:0 0 20px;font-size:.92rem}
-.ts h2{font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:30px 0 10px;font-weight:600}
-.ts .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(max(140px,22%),1fr));gap:10px}
-.ts .tile{background:var(--surface);border-radius:8px;padding:12px 14px}.ts .tile b{display:block;font-size:1.35rem;font-weight:600;font-variant-numeric:tabular-nums}.ts .tile span{color:var(--muted);font-size:.82rem}
-.ts .card{background:var(--surface);border-radius:8px;padding:14px 14px 8px;position:relative}.ts svg{display:block;width:100%;height:auto}
-.ts .axis{fill:var(--muted);font-size:11px}.ts .gridline{stroke:var(--grid);stroke-width:1}.ts .tip{position:absolute;pointer-events:none;background:var(--text);color:var(--surface);border-radius:6px;padding:6px 9px;font-size:12px;white-space:nowrap;display:none;font-variant-numeric:tabular-nums}
-.ts table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:.86rem}.ts th,.ts td{text-align:right;padding:5px 8px;border-bottom:1px solid var(--grid)}
-.ts th:first-child,.ts td:first-child{text-align:left}.ts th{color:var(--muted);font-weight:500}.ts .scroll{overflow-x:auto;background:var(--surface);border-radius:8px;padding:6px 8px}
-.ts pre{background:var(--surface);border-radius:8px;padding:14px;overflow-x:auto;font-size:.82rem;margin:0}.ts .note{color:var(--muted);font-size:.82rem;margin-top:26px}
-.ts .legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:.82rem;color:var(--muted);margin:0 0 6px}.ts .legend i{display:inline-block;width:14px;height:2px;vertical-align:middle;margin-right:6px}
-.ts .neg{color:var(--muted)}.ts .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:0 14px;align-items:start}.ts .two>div{min-width:0}
-.ts td{white-space:nowrap}.ts .heat td.m{color:var(--text);border:2px solid var(--surface);border-radius:5px}.ts .bar{fill:var(--line)}.ts .bar.down{fill:var(--dd)}.ts .val{fill:var(--text);font-size:11px}
-@media print{.ts{padding:0}.ts .card,.ts .scroll,.ts .tile{break-inside:avoid}}
+body{margin:0;background:#1b1b1b}.ts{color-scheme:dark;color:#e6e6e6;max-width:1200px;margin:0 auto;position:relative}
+.ts svg{display:block;width:100%;height:auto;font-family:"FWB Inter",Inter,"Segoe UI",system-ui,sans-serif;font-kerning:normal}
+.ts .narrow{display:none}@media screen and (max-width:700px){.ts .wide{display:none}.ts .narrow{display:block}}
+.ts button,.ts summary{font:600 14px "FWB Inter",Inter,"Segoe UI",system-ui,sans-serif;color:#e6e6e6;background:#262626;border:1px solid #4a4a4a;border-radius:7px;padding:7px 13px;cursor:pointer}
+.ts button:hover,.ts summary:hover{background:#333}.ts button{position:absolute;top:14px;right:16px}.ts button:focus-visible,.ts summary:focus-visible{outline:2px solid #2f8cf0;outline-offset:2px}
+.ts details{padding:0 0 40px}.ts summary{display:block;width:max-content;margin:6px auto 0;list-style:none}.ts summary::-webkit-details-marker{display:none}
+.ts .tip{position:absolute;pointer-events:none;display:none;background:#e6e6e6;color:#1b1b1b;border-radius:6px;padding:7px 10px;font:13px/1.45 "FWB Inter",Inter,"Segoe UI",system-ui,sans-serif;white-space:nowrap}
+.ts h2{font:700 19px "FWB Inter",Inter,"Segoe UI",system-ui,sans-serif;margin:0 5% 12px}
+.ts pre{color:#e6e6e6;background:#262626;border-radius:8px;padding:16px;margin:0 5% 24px;overflow-x:auto;font-size:13px;line-height:1.5}
+@media screen and (max-width:700px){.ts button{top:10px;right:12px;padding:5px 11px;font-size:13px}}
+@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}.ts button,.ts details:not([open]),.ts summary{display:none}}
 """
 
 _JS = """
-document.querySelectorAll('.ts .card[data-chart]').forEach(function(card){
-  var d=JSON.parse(card.dataset.chart),svg=card.querySelector('svg'),tip=card.querySelector('.tip'),hair=svg.querySelector('.hair');
-  svg.addEventListener('pointermove',function(e){
-    var r=svg.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*d.w,i=Math.round((x-d.l)/(d.w-d.l-d.r)*(d.x.length-1));
-    i=Math.max(0,Math.min(d.x.length-1,i));var px=d.l+i/(Math.max(1,d.x.length-1))*(d.w-d.l-d.r);
-    hair.setAttribute('x1',px);hair.setAttribute('x2',px);hair.style.display='';
-    tip.textContent='';var b=document.createElement('b');b.textContent=d.x[i];tip.appendChild(b);
-    d.series.forEach(function(s){var row=document.createElement('div');row.textContent=s.v[i].toLocaleString(undefined,{maximumFractionDigits:d.digits})+'  '+s.name;tip.appendChild(row);});
-    tip.style.display='block';var left=px/d.w*r.width+14;if(left+tip.offsetWidth>r.width)left=px/d.w*r.width-tip.offsetWidth-14;
-    tip.style.left=(left+14)+'px';tip.style.top='18px';});
-  svg.addEventListener('pointerleave',function(){tip.style.display='none';hair.style.display='none';});
+(function(){
+var root=document.querySelector('.ts'),data=JSON.parse(document.getElementById('curve').textContent),tip=root.querySelector('.tip');
+function usd(v){return (v<0?'-$':'$')+Math.abs(Math.round(v)).toLocaleString('en-US');}
+root.querySelectorAll('.plot').forEach(function(p){
+  var svg=p.ownerSVGElement,hair=svg.querySelector('.hair'),x0=+p.dataset.x0,x1=+p.dataset.x1,n=data.x.length;
+  p.addEventListener('pointermove',function(e){
+    var r=svg.getBoundingClientRect(),w=svg.viewBox.baseVal.width,x=(e.clientX-r.left)/r.width*w,t=data.x[0]+(x-x0)/(x1-x0)*(data.x[n-1]-data.x[0]),a=0,b=n-1;
+    while(b-a>1){var m=(a+b)>>1;if(data.x[m]<t)a=m;else b=m;}
+    var i=Math.abs(data.x[a]-t)<Math.abs(data.x[b]-t)?a:b,px=x0+(data.x[i]-data.x[0])/Math.max(1,data.x[n-1]-data.x[0])*(x1-x0);
+    hair.setAttribute('x1',px);hair.setAttribute('x2',px);hair.setAttribute('visibility','visible');
+    tip.textContent='';[new Date(data.x[i]*864e5).toISOString().slice(0,10),'Net '+usd(data.e[i]),'Drawdown '+usd(data.d[i])].forEach(function(s,k){var d=document.createElement('div');if(!k)d.style.fontWeight=700;d.textContent=s;tip.appendChild(d);});
+    tip.style.display='block';var o=root.getBoundingClientRect(),left=r.left-o.left+px/w*r.width+14;if(left+tip.offsetWidth>o.width)left-=tip.offsetWidth+28;
+    tip.style.left=left+'px';tip.style.top=(e.clientY-o.top-tip.offsetHeight-12)+'px';});
+  p.addEventListener('pointerleave',function(){tip.style.display='none';hair.setAttribute('visibility','hidden');});
 });
+root.querySelector('button').addEventListener('click',function(){
+  var svg=root.querySelector('.wide').cloneNode(true),box=svg.viewBox.baseVal,ns=svg.namespaceURI,st=document.createElementNS(ns,'style'),img=new Image();
+  st.textContent=document.getElementById('fonts').textContent+'svg{font-family:"FWB Inter",Inter,"Segoe UI",sans-serif}';svg.insertBefore(st,svg.firstChild);
+  svg.setAttribute('xmlns',ns);svg.setAttribute('width',box.width*2);svg.setAttribute('height',box.height*2);
+  img.onload=function(){var c=document.createElement('canvas');c.width=box.width*2;c.height=box.height*2;var g=c.getContext('2d');
+    setTimeout(function(){g.drawImage(img,0,0);c.toBlob(function(b){var a=document.createElement('a'),u=URL.createObjectURL(b);a.href=u;a.download=document.title.replace(/[^A-Za-z0-9 ._-]/g,'').trim().replace(/ +/g,'_')+'.png';document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(u);},4000);},'image/png');},60);};
+  img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(svg));
+});
+})();
 """
+
+
+# ----------------------------------------------------------------------------------------------- numbers and text
+def money(v, cents: bool = False) -> str:
+    if v is None or not np.isfinite(v):
+        return "n/a"
+    text = f"${abs(v):,.2f}" if cents else f"${abs(v):,.0f}"
+    return ("-" if v < 0 and text.strip("$0.,") else "") + text
+
+
+def _short(v: float) -> str:
+    a = abs(v)
+    text = f"{a / 1e6:.2f}M" if a >= 999_950 else f"{a / 1e3:.1f}k" if a >= 1000 else f"{a:.0f}"
+    return ("-" if v < 0 and text != "0" else "") + text
+
+
+def _pretty(name: str) -> str:
+    text = str(name).replace("_", " ").strip()
+    return text[:1].upper() + text[1:]
+
+
+@lru_cache(maxsize=1)
+def _assets() -> tuple[dict, str]:
+    folder = resources.files("futures_workbench").joinpath("assets")
+    faces = "".join(f'@font-face{{font-family:"FWB Inter";font-weight:{w};src:url(data:font/woff2;base64,'
+                    f'{base64.b64encode(folder.joinpath(f"inter-{w}.woff2").read_bytes()).decode()}) format("woff2")}}' for w in ("400", "700"))
+    return json.loads(folder.joinpath("inter-widths.json").read_text(encoding="utf-8")), faces
+
+
+def _width(text: str, size: float, bold: bool = False) -> float:
+    """Width of a line of text in the sheet's font."""
+    table = _assets()[0]["700" if bold else "400"]
+    return sum(table[ord(c) - 32] if 32 <= ord(c) < 127 else 620 for c in text) * size / 1000
+
+
+def _fit(text: str, size: float, room: float, bold: bool = False) -> str:
+    if _width(text, size, bold) <= room:
+        return text
+    while text and _width(text + "\u2026", size, bold) > room:
+        text = text[:-1]
+    return text.rstrip() + "\u2026"
+
+
+def _wrap(text: str, size: float, room: float, bold: bool = False) -> list[str]:
+    lines = []
+    for paragraph in str(text).split("\n"):
+        line = ""
+        for word in paragraph.split():
+            if line and _width(f"{line} {word}", size, bold) > room:
+                lines.append(line)
+                line = word
+            else:
+                line = f"{line} {word}".strip()
+        lines.append(_fit(line, size, room, bold))
+    return lines
 
 
 def _nice_ticks(lo: float, hi: float, n: int = 4) -> list[float]:
@@ -53,141 +127,392 @@ def _nice_ticks(lo: float, hi: float, n: int = 4) -> list[float]:
     mag = 10 ** np.floor(np.log10(raw))
     step = next(m * mag for m in (1, 2, 2.5, 5, 10) if m * mag >= raw)
     first = np.ceil(lo / step) * step
-    return [float(first + k * step) for k in range(int((hi - first) / step) + 1)]
+    return [float(first + k * step) + 0.0 for k in range(int((hi - first) / step + 1e-9) + 1)]
 
 
-def _short(v: float) -> str:
-    a = abs(v)
-    text = f"{a / 1e6:.1f}M" if a >= 1e6 else f"{a / 1e3:.0f}k" if a >= 1e4 else f"{a / 1e3:.1f}k" if a >= 1e3 else f"{a:.0f}"
-    return ("-" if v < 0 else "") + text
+def _thin(values: np.ndarray, points: int) -> np.ndarray:
+    """Positions that keep the shape of a long line: the ends of each stretch, and its highest and lowest point."""
+    n = len(values)
+    if n <= points:
+        return np.arange(n)
+    keep = {0, n - 1}
+    for block in np.array_split(np.arange(n), points // 3):
+        keep.update((int(block[0]), int(block[np.argmax(values[block])]), int(block[np.argmin(values[block])])))
+    return np.array(sorted(keep))
 
 
-def _chart(dates: list[str], series: list[tuple[str, np.ndarray, str]], height: int = 240, area: str | None = None, label: str = "", width: int = 940,
-           digits: int = 0) -> str:
-    """Line chart as inline SVG. series: (name, values, css colour variable). area: fill variable for a single series."""
-    w, l, r, t, b = width, 52, 14, 10, 24
-    allv = np.concatenate([v for _, v, _ in series] + [np.zeros(1)])
-    ticks = _nice_ticks(float(allv.min()), float(allv.max()))
-    lo, hi = min(ticks[0], float(allv.min())), max(ticks[-1], float(allv.max()))
-    n = len(dates)
-
-    def X(i):
-        return l + (i / max(1, n - 1)) * (w - l - r)
-
-    def Y(v):
-        return t + (hi - v) / (hi - lo) * (height - t - b)
-
-    parts = [f'<svg viewBox="0 0 {w} {height}" role="img" aria-label="{html.escape(label)}">']
-    for tk in ticks:
-        parts.append(f'<line class="gridline" x1="{l}" x2="{w - r}" y1="{Y(tk):.1f}" y2="{Y(tk):.1f}"/><text class="axis" x="{l - 8}" y="{Y(tk) + 4:.1f}" text-anchor="end">{_short(tk) if not digits else f"{tk:.{digits}f}"}</text>')
-    years = [d[:4] for d in dates]
-    marks = [i for i in range(n) if i == 0 or years[i] != years[i - 1]]
-    if len(marks) < 3:                                        # short history: label months instead
-        marks = [i for i in range(n) if i == 0 or dates[i][:7] != dates[i - 1][:7]]
-        labels = [dates[i][:7] for i in marks]
-    else:
-        labels = [years[i] for i in marks]
-    last_x = -1e9
-    for i, text in zip(marks, labels):
-        if X(i) - last_x < (80 if last_x == X(0) and len(text) > 4 else 56):
-            continue
-        last_x = X(i)
-        parts.append(f'<text class="axis" x="{X(i):.1f}" y="{height - 6}" text-anchor="{"start" if i == 0 else "middle"}">{text}</text>')
-    step = max(1, n // 900)                                   # at most about 900 points per line
-    idx = list(range(0, n, step))
-    if idx[-1] != n - 1:
-        idx.append(n - 1)
-    for name, v, colour in series:
-        pts = " ".join(f"{X(i):.1f},{Y(v[i]):.1f}" for i in idx)
-        if area and len(series) == 1:
-            parts.append(f'<polygon points="{X(0):.1f},{Y(0):.1f} {pts} {X(n - 1):.1f},{Y(0):.1f}" fill="var({area})"/>')
-        parts.append(f'<polyline points="{pts}" fill="none" stroke="var({colour})" stroke-width="2" stroke-linejoin="round"/>')
-    parts.append(f'<line class="hair" y1="{t}" y2="{height - b}" stroke="var(--muted)" stroke-width="1" style="display:none"/></svg>')
-    payload = {"w": w, "l": l, "r": r, "digits": digits, "x": dates, "series": [{"name": name, "v": [round(float(x), digits) if digits else round(float(x)) for x in v]} for name, v, _ in series]}
-    return f'<div class="card" data-chart="{html.escape(json.dumps(payload, separators=(",", ":")), quote=True)}">{"".join(parts)}<div class="tip"></div></div>'
+def _days(dates) -> np.ndarray:
+    return np.array([(pd.Timestamp(d) - pd.Timestamp("1970-01-01")).days for d in dates], dtype=int)
 
 
-def _table(df: pd.DataFrame, formats: dict | None = None) -> str:
-    formats = formats or {}
-    head = "".join(f"<th>{html.escape(str(c))}</th>" for c in df.columns)
-    body = []
-    for row in df.itertuples(index=False):
-        cells = []
-        for c, v in zip(df.columns, row):
-            if isinstance(v, (float, np.floating)):
-                text = "" if np.isnan(v) else formats.get(c, "{:,.0f}").format(v)
-                cells.append(f'<td{" class=neg" if v < 0 else ""}>{text}</td>')
-            else:
-                cells.append(f"<td>{html.escape(str(v))}</td>")
-        body.append("<tr>" + "".join(cells) + "</tr>")
-    return f'<div class="scroll"><table><thead><tr>{head}</tr></thead><tbody>{"".join(body)}</tbody></table></div>'
+# ------------------------------------------------------------------------------------------------------- drawing
+class _Sheet:
+    """A dark page drawn from top to bottom as one SVG. `y` is the position of the next element."""
+
+    def __init__(self, narrow: bool = False):
+        self.narrow, self.w = narrow, 640 if narrow else 1200
+        self.left, self.right = (74, 622) if narrow else (144, 1152)
+        self.size = 17.5 if narrow else 20.8                  # axis labels and tables
+        self.y, self.parts = (92.0 if narrow else 78.0), []
+
+    def text(self, x, y, text, size, colour=TEXT, anchor="start", bold=False, extra=""):
+        self.parts.append(f'<text x="{x:.1f}" y="{y:.1f}" font-size="{size:g}" fill="{colour}"{"" if anchor == "start" else f" text-anchor={chr(34)}{anchor}{chr(34)}"}'
+                          f'{" font-weight=" + chr(34) + "700" + chr(34) if bold else ""}{extra}>{html.escape(str(text))}</text>')
+
+    def rect(self, x, y, w, h, fill, extra="", inside=""):
+        self.parts.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{max(w, 0):.1f}" height="{max(h, 0):.1f}" fill="{fill}"{extra}' + (f">{inside}</rect>" if inside else "/>"))
+
+    def rule(self, x1, y1, x2, y2, colour=GRID, width=1.0):
+        self.parts.append(f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" stroke="{colour}" stroke-width="{width:g}"/>')
+
+    def paragraph(self, text, size, colour=SUB, spacing=1.5, width=None):
+        for line in _wrap(text, size, (width or self.right - self.left + (0 if self.narrow else 30))):
+            self.text(self.margin, self.y + size, line, size, colour)
+            self.y += size * spacing
+
+    @property
+    def margin(self):
+        return 18 if self.narrow else self.left
+
+    def heading(self, text):
+        size = 17 if self.narrow else 19
+        self.text(self.margin, self.y + size, text, size, TEXT, bold=True)
+        self.y += size + 18
+
+    def _axis(self, top, height, lo, hi, label, ticks, fmt=lambda v: f"{v:,.0f}"):
+        """Horizontal grid lines with their values, and the axis title turned on its side."""
+        def Y(v):
+            return top + (hi - v) / (hi - lo) * height
+        if self.narrow and max(_width(fmt(t), self.size) for t in ticks) > self.left - 12:
+            fmt = _short
+        for tick in ticks:
+            if lo - 1e-9 <= tick <= hi + 1e-9:
+                self.rule(self.left, Y(tick), self.right, Y(tick), GRID, 1.3)
+                self.text(self.left - 7, Y(tick) + self.size * 0.36, fmt(tick), self.size, SUB, "end")
+        if label and not self.narrow:
+            x, mid = min(50.0, self.left - 19 - max(_width(fmt(t), self.size) for t in ticks)), top + height / 2
+            self.text(x, mid, label, self.size, SUB, "middle", extra=f' transform="rotate(-90 {x} {mid:.1f})"')
+        return Y
+
+    def _date_marks(self, x, X, y):
+        first, last = (pd.Timestamp("1970-01-01") + pd.Timedelta(days=int(d)) for d in (x[0], x[-1]))
+        epoch = pd.Timestamp("1970-01-01")
+        marks = [(pd.Timestamp(year, 1, 1), str(year)) for year in range(first.year, last.year + 1)]
+        marks = [(max(d, first), t) for d, t in marks if d >= first or (first - d).days <= 10]
+        if len(marks) < 2:                                    # a short history: label the months
+            marks = [(d, d.strftime("%b %Y")) for d in pd.date_range(first.normalize().replace(day=1), last, freq="MS") if d >= first or (first - d).days <= 5]
+            marks = [(max(d, first), t) for d, t in marks]
+        gap = max([_width(t, self.size) for _, t in marks] or [0]) + 22
+        spots = [X((d - epoch).days) for d, _ in marks]
+        every = next((k for k in range(1, len(marks) + 1) if len(marks) < 2 or min(b - a for a, b in zip(spots[::k], spots[k::k])) >= gap), 1) if len(marks) > 1 else 1
+        for spot, (_, text) in list(zip(spots, marks))[::every]:
+            half = _width(text, self.size) / 2
+            self.text(min(max(spot, self.left + half - 20), self.right - half + 12), y, text, self.size, SUB, "middle")
+
+    def curves(self, days, equity, drawdown, windows, ylabel):
+        """The equity curve with its marked windows, and the drawdown below it on the same dates."""
+        inner0, inner1 = self.left + (0 if self.narrow else 26), self.right - (0 if self.narrow else 26)
+        span = max(1, days[-1] - days[0])
+
+        def X(d):
+            return inner0 + (d - days[0]) / span * (inner1 - inner0)
+        # equity
+        height, top = (330 if self.narrow else 440), self.y
+        lo, hi = min(float(equity.min()), 0.0), max(float(equity.max()), 0.0)
+        room = (hi - lo) or 1.0
+        lo, hi = lo - room * 0.06, hi + room * 0.12
+        for win in windows:
+            a, b = (float(np.clip(_days([win[k]])[0], days[0], days[-1])) for k in ("start", "end"))
+            if win.get("holdout") or win.get("shade", True):
+                self.rect(X(a), top, X(b) - X(a), height, HOLD if win.get("holdout") else SHADE)
+        Y = self._axis(top, height, lo, hi, ylabel, _nice_ticks(lo + room * 0.06, hi - room * 0.12, 5 if not self.narrow else 4))
+        self.rule(self.left, Y(0), self.right, Y(0), ZERO, 1.4)
+        small, spots = self.size * 0.88, {}
+        for win in windows:
+            text, a, b = str(win.get("label", "")), X(max(_days([win["start"]])[0], days[0])), X(min(_days([win["end"]])[0], days[-1]))
+            low, wide = bool(win.get("holdout")), _width(str(win.get("label", "")), small)
+            x = min(a + 8, self.right - wide) if not low else b - wide - 2
+            if text and x > spots.get(low, 0):
+                self.text(x, Y(0) - 13 if low else top + 26, text, small, HOLD_TEXT if low else SUB)
+                spots[low] = x + wide + 10
+        keep = _thin(equity, 450 if self.narrow else 1000)
+        self.parts.append(f'<polyline points="{" ".join(f"{X(days[i]):.1f},{Y(equity[i]):.1f}" for i in keep)}" fill="none" stroke="{LINE}" stroke-width="{2.6 if self.narrow else 3.4}" stroke-linejoin="round"/>')
+        self._date_marks(days, X, top + height + self.size * 1.25)
+        plot_top, self.y = top, top + height + self.size * 1.25 + 40
+        # drawdown
+        height, top = (130 if self.narrow else 160), self.y
+        lo = min(float(drawdown.min()), 0.0) or -1.0
+        Y = self._axis(top, height, lo * 1.05, 0.0, "Drawdown ($)", [t for t in _nice_ticks(lo * 1.05, 0.0, 3)])
+        keep = _thin(drawdown, 450 if self.narrow else 1000)
+        steps = "".join(f"H{X(days[i]):.1f}V{Y(drawdown[i]):.1f}" for i in keep)
+        self.parts.append(f'<path d="M{X(days[0]):.1f} {Y(0):.1f}{steps}V{Y(0):.1f}Z" fill="{FALL}"/>')
+        self.rule(self.left, Y(0), self.right, Y(0), ZERO, 1.4)
+        self._date_marks(days, X, top + height + self.size * 1.25)
+        self.parts.append(f'<line class="hair" x1="0" x2="0" y1="{plot_top:.1f}" y2="{top + height:.1f}" stroke="{TEXT}" stroke-width="1.2" visibility="hidden"/>')
+        self.rect(self.left, plot_top, self.right - self.left, top + height - plot_top, "transparent", f' class="plot" data-x0="{inner0}" data-x1="{inner1}"')
+        self.y = top + height + self.size * 1.25 + 48
+
+    def table(self, header, rows, marked=(), first=1.13):
+        """Boxed cells. marked: columns shown in blue (the holdout)."""
+        x0, x1 = (12, self.w - 12) if self.narrow else (134, 1163)
+        rows, n = [[str(c) for c in r] for r in rows], len(header)
+        size, pad = self.size, 10 if self.narrow else 14
+        head = [_wrap(h, size, 130 if self.narrow else 210) or [""] for h in map(str, header)]
+        need = [max([_width(t, size) for t in head[c]] + [_width(r[c], size) for r in rows]) + 2 * pad for c in range(n)]
+        cap = (x1 - x0) * 0.42
+        need[0] = min(need[0], cap)
+        if sum(need) > x1 - x0:                               # too wide for the page: smaller text
+            shrink = max(0.62, (x1 - x0 - 2 * pad * n) / (sum(need) - 2 * pad * n))
+            size, need = size * shrink, [(v - 2 * pad) * shrink + 2 * pad for v in need]
+            if sum(need) > x1 - x0:
+                pad, need = pad * 0.6, [v - 0.8 * pad for v in need]
+        spare = x1 - x0 - sum(need)
+        even = (x1 - x0) / (n - 1 + first)
+        cols = [even * first] + [even] * (n - 1) if all(v <= e for v, e in zip(need, [even * first] + [even] * (n - 1))) else [v + spare / n for v in need]
+        edges, line = np.concatenate([[x0], x0 + np.cumsum(cols)]), 34.2 * (0.9 if self.narrow else 1)
+        deep = max(len(h) for h in head)
+        y = self.y
+        heights = [line + (deep - 1) * size * 1.15] + [line] * len(rows)
+        for r, h in enumerate(heights):
+            for c in range(n):
+                fill = HOLD if c in marked and r else BG
+                self.rect(edges[c], y, cols[c], h, fill, f' stroke="{EDGE}" stroke-width="1.6"')
+                right = c > 0
+                for k, text in enumerate(head[c] if r == 0 else [rows[r - 1][c]]):
+                    self.text(edges[c + 1] - pad if right else edges[c] + pad, y + line / 2 + size * 0.36 + k * size * 1.15, _fit(text, size, cols[c] - pad), round(size, 1), SUB if r == 0 else TEXT, "end" if right else "start")
+            y += h
+        self.y = y + 8
+
+    def bars(self, labels, values, ylabel, show=True, height=None, colours=None):
+        """Bars from zero: blue above, orange below, with the value on each."""
+        values, height, top = [float(v) for v in values], height or (190 if self.narrow else 215), self.y
+        span = max(max(values), -min(values), 1e-9)
+        lo, hi = min(0.0, min(values)) - (span * 0.18 if min(values) < 0 or show else 0), max(0.0, max(values)) + span * (0.2 if show else 0.05)
+        if min(values) >= 0:
+            lo = 0.0
+        Y = self._axis(top, height, lo, hi, ylabel, _nice_ticks(lo, hi, 4))
+        slot, small = (self.right - self.left) / len(values), self.size * 0.87
+        if show:
+            small = min(small, max(10.0, small * (slot - 4) / max(_width(_short(v), small) for v in values)))
+        every = max(1, int(np.ceil((max(_width(str(t), self.size) for t in labels) + 10) / slot)))
+        for i, (text, v) in enumerate(zip(labels, values)):
+            x, tone = self.left + slot * (i + 0.5), (colours[i] if colours is not None else v)
+            wide = slot * 0.62 if show else max(1.0, slot - 2)
+            self.rect(x - wide / 2, min(Y(v), Y(0)), wide, abs(Y(v) - Y(0)), LINE if tone >= 0 else LOSS, inside=f"<title>{html.escape(str(text))}: {v:,.0f}</title>")
+            if show:
+                self.text(x, Y(v) + (small * 1.15 if v < 0 else -8), _short(v), round(small, 1), TEXT, "middle")
+            if i % every == 0:
+                self.text(x, top + height + self.size * 1.5, text, self.size, SUB, "middle")
+        self.rule(self.left, Y(0), self.right, Y(0), ZERO, 1.4)
+        self.y = top + height + self.size * 1.5 + 28
+
+    def line(self, days, values, ylabel, digits=1):
+        height, top = (170 if self.narrow else 200), self.y
+        lo, hi = min(0.0, float(values.min())), max(0.0, float(values.max()))
+        room = (hi - lo) or 1.0
+        Y = self._axis(top, height, lo - room * 0.05, hi + room * 0.05, ylabel, _nice_ticks(lo, hi, 4), lambda v: f"{v:.{digits}f}")
+
+        def X(d):
+            return self.left + (d - days[0]) / max(1, days[-1] - days[0]) * (self.right - self.left)
+        self.rule(self.left, Y(0), self.right, Y(0), ZERO, 1.4)
+        self.parts.append(f'<polyline points="{" ".join(f"{X(days[i]):.1f},{Y(values[i]):.1f}" for i in _thin(values, 400))}" fill="none" stroke="{LINE}" stroke-width="2.4" stroke-linejoin="round"/>')
+        self._date_marks(days, X, top + height + self.size * 1.25)
+        self.y = top + height + self.size * 1.25 + 34
+
+    def tiles(self, items):
+        """Headline figures in rounded boxes: (label, value, small print, tone)."""
+        across, x0, x1 = (2, 12, self.w - 12) if self.narrow else (5, 134, 1163)
+        gap, high = 14, 104 if self.narrow else 122
+        wide = (x1 - x0 - gap * (across - 1)) / across
+        for i, (label, value, under, tone) in enumerate(items):
+            x, y = x0 + (i % across) * (wide + gap), self.y + (i // across) * (high + gap)
+            self.rect(x, y, wide, high, PANEL, ' stroke="#333333" rx="9"')
+            big = min(28.0, 28.0 * (wide - 28) / max(1, _width(value, 28, True)))
+            self.text(x + 15, y + high * 0.27, label, 15, SUB)
+            self.text(x + 15, y + high * 0.62, value, round(big, 1), {"good": GOOD, "bad": BAD}.get(tone, TEXT), bold=True)
+            self.text(x + 15, y + high * 0.86, _fit(under, 12.5, wide - 24), 12.5, SUB)
+        self.y += int(np.ceil(len(items) / across)) * (high + gap) + 26
+
+    def months(self, nets: dict, stars=()):
+        """Years by months, shaded by size: blue for a gain, orange for a loss, with the total of each year."""
+        years = sorted({int(k[:4]) for k in nets})
+        x0, x1 = (12, self.w - 12) if self.narrow else (138, 1160)
+        first, big = (46, 11.5) if self.narrow else (66, 14.5)
+        cell, high, top = (x1 - x0 - first) / 13, 30 if self.narrow else 36, max([abs(v) for v in nets.values()] + [1e-9])
+        thousands = top >= 1000
+        for c, label in enumerate(MONTHS + ["Year"]):
+            self.text(x0 + first + (c + 0.5) * cell, self.y + 12, label, big, SUB, "middle")
+        self.y += 24
+
+        def cash(v):
+            return f"{v / 1000 + 0.0:.1f}".replace("-0.0", "0.0") if thousands else f"{v:,.0f}"
+        for year in years:
+            self.text(x0 + 4, self.y + high * 0.64, f"{year}{'*' if year in stars else ''}", big + 1, TEXT)
+            total = 0.0
+            for m in range(1, 13):
+                v = nets.get(f"{year}-{m:02d}")
+                if v is None:
+                    continue
+                total += v
+                x = x0 + first + (m - 1) * cell
+                self.rect(x + 2, self.y + 2, cell - 4, high - 4, LINE if v >= 0 else FALL, f' fill-opacity="{0.22 + 0.68 * min(1, abs(v) / top):.2f}"', f"<title>{MONTHS[m - 1]} {year}: {money(v)}</title>")
+                text = cash(v)
+                self.text(x + cell / 2, self.y + high * 0.64, text, round(min(big, big * (cell - 6) / max(1, _width(text, big))), 1), TEXT, "middle")
+            text = cash(total)
+            self.text(x0 + first + 12.5 * cell, self.y + high * 0.64, text, round(min(big + 0.5, big * (cell - 2) / max(1, _width(text, big, True))), 1), GOOD if total >= 0 else BAD, "middle", bold=True)
+            self.y += high
+        self.y += 26
+        return thousands
+
+    def done(self, label, kind=""):
+        height = round(self.y)
+        return (f'<svg class="{"narrow" if self.narrow else "wide"}{kind}" viewBox="0 0 {self.w} {height}" role="img" aria-label="{html.escape(label, quote=True)}">'
+                f'<rect width="{self.w}" height="{height}" fill="{BG}"/>{"".join(self.parts)}</svg>')
 
 
+PERIOD_ROWS = [("trades", "Trades", lambda v: f"{v:,.0f}"), ("days_traded", "Days traded", lambda v: f"{v:,.0f}"), ("net", "Net", money), ("net_per_year", "Net/yr, annualised", money), ("sharpe", "Sharpe (daily)", lambda v: f"{v:.2f}"),
+               ("profit_factor", "Profit factor", lambda v: f"{v:.2f}"), ("win_rate", "Win rate", lambda v: f"{v:.0%}"), ("avg_trade", "Avg trade", lambda v: money(v, True)),
+               ("max_drawdown", "Max drawdown", lambda v: money(-abs(v))), ("worst_day", "Worst day", money)]
+
+
+def _heading(p: _Sheet, s: dict) -> None:
+    title = 28 if p.narrow else 36
+    for line in _wrap(s["title"], title, p.w - p.margin - (24 if p.narrow else 48), True):
+        p.text(p.margin, p.y + title * 0.78, line, title, WHITE, bold=True)
+        p.y += title * 1.22
+    p.y += 2
+    if s.get("subtitle"):
+        p.paragraph(s["subtitle"], 16 if p.narrow else 20, spacing=1.62, width=p.w - p.margin - 16)
+    p.y += 24
+
+
+def _draw_empty(s: dict, narrow: bool) -> str:
+    p = _Sheet(narrow)
+    _heading(p, s)
+    p.heading("No trades")
+    p.y += 40
+    return p.done(f"Tear sheet of {s['title']}")
+
+
+def _draw(s: dict, narrow: bool, days, equity, drawdown) -> str:
+    p = _Sheet(narrow)
+    _heading(p, s)
+    if s.get("tiles"):
+        if s.get("tiles_title"):
+            p.heading(s["tiles_title"])
+        p.tiles(s["tiles"])
+    p.curves(days, equity, drawdown, s.get("windows") or [], s.get("ylabel", "Cumulative net ($)"))
+    note = 14.5 if narrow else 17.2
+    if s.get("periods"):
+        cols = s["periods"]
+        basis = " (days)" if s.get("basis") == "days" else ""
+        rows = []
+        for key, label, fmt in PERIOD_ROWS:
+            values = [c.get(key) for c in cols]
+            if all(v is None for v in values):
+                continue
+            name = (label + basis) if key in ("profit_factor", "win_rate") else "Avg day traded" if key == "avg_trade" and basis else label
+            rows.append([name] + ["n/a" if v is None or not np.isfinite(v) else fmt(v) for v in values])
+        p.table([""] + [c["label"] for c in cols], rows, marked=[i + 1 for i, c in enumerate(cols) if c.get("holdout")])
+        if s.get("cost_note"):
+            p.y += 2
+            p.paragraph(s["cost_note"], note)
+        p.y += 44
+    if s.get("members"):
+        p.heading(s["members"].get("title", "Members"))
+        p.table(s["members"]["columns"], s["members"]["rows"])
+        p.y += 40
+    if s.get("months") and s.get("show_months"):
+        p.heading("Monthly net" + (" ($K)" if max(abs(v) for v in s["months"].values()) >= 1000 else " ($)"))
+        p.months(s["months"], [int(y) for y in s.get("star_years", [])])
+        p.y += 18
+    if s.get("years"):
+        stars = {str(y) for y in s.get("star_years", [])}
+        p.bars([str(y["year"]) + ("*" if str(y["year"]) in stars else "") for y in s["years"]], [y["net"] for y in s["years"]], "Net by year ($)")
+    if s.get("star_note"):
+        p.paragraph("* " + s["star_note"], note)
+    p.y += 26
+    p.text(p.w - (18 if narrow else 48), p.y, f"{s.get('source') or 'futures-workbench'}  |  backtest, not a forecast  |  {s.get('date') or dt.date.today().isoformat()}", 12.5 if narrow else 18, SUB, "end")
+    p.y += 24
+    return p.done(f"Tear sheet of {s['title']}")
+
+
+def _draw_detail(s: dict, narrow: bool) -> str:
+    p = _Sheet(narrow)
+    p.y = 40.0
+    if s.get("months") and not s.get("show_months"):
+        p.heading("Monthly net" + (" ($K)" if max(abs(v) for v in s["months"].values()) >= 1000 else " ($)"))
+        p.months(s["months"], [int(y) for y in s.get("star_years", [])])
+    for block in s.get("details") or []:
+        p.heading(block["title"])
+        if "rows" in block:
+            p.table(block["columns"], block["rows"])
+            p.y += 34
+        elif "dates" in block:
+            p.line(_days(block["dates"]), np.asarray(block["values"], float), "")
+        else:
+            p.bars(block["labels"], block["values"], "", show=block.get("show", True), colours=block.get("tones"))
+            p.y += 10
+        if block.get("note"):
+            p.y -= 22
+            p.paragraph(block["note"], 14.5 if narrow else 16)
+            p.y += 26
+    return p.done(f"More detail on {s['title']}") if len(p.parts) else ""
+
+
+def render_summary(summary: dict) -> str:
+    """A tear sheet from figures that were already calculated, here or in another program. Sections without data are left out.
+
+    title, subtitle    the name, and one to three lines on the rules, the market and the size
+    curve              {"dates": [...], "equity": [...], "drawdown": [...]}: cumulative net after costs, at any spacing. The
+                       drawdown is zero or negative, and is calculated from the equity when it is missing
+    windows            [{"label", "start", "end", "holdout": bool, "shade": bool}]: parts of the curve to mark
+    periods            [{"label", "holdout": bool, "trades", "net", "net_per_year", "sharpe", "profit_factor", "win_rate" (0 to 1),
+                       "avg_trade", "max_drawdown", "worst_day"}]: the columns of the table
+    years              [{"year", "net"}], and star_years with star_note for a year that needs an explanation
+    months             {"2024-01": net, ...}; show_months puts the grid on the sheet instead of under "More detail"
+    tiles              [(label, value, small print, "good" | "bad" | "")]: headline figures
+    members            {"title", "columns", "rows"}: the strategies of a portfolio
+    details            blocks for "More detail": {"title", "columns", "rows"} or {"title", "labels", "values", "show"} or
+                       {"title", "dates", "values"}
+    report             text shown as it is under "More detail"
+    cost_note, ylabel, source, date
+    """
+    s = dict(summary)
+    s["title"] = str(s.get("title") or "Result")
+    dates = list((s.get("curve") or {}).get("dates") or [])
+    if len(dates) < 1:
+        return _page(s, "".join(_draw_empty(s, narrow) for narrow in (False, True)), None)
+    days, equity = _days(dates), np.asarray(s["curve"]["equity"], float)
+    given = s["curve"].get("drawdown")
+    drawdown = np.asarray(given, float) if given is not None else equity - np.maximum.accumulate(np.maximum(equity, 0.0))
+    if not len(days) == len(equity) == len(drawdown) or not np.isfinite(equity).all() or not np.isfinite(drawdown).all() or (np.diff(days) <= 0).any():
+        raise ValueError("the curve needs one finite equity and drawdown value for each date, in order")
+    keep = np.union1d(_thin(equity, 700), _thin(drawdown, 500))
+    curve = {"x": [int(days[i]) for i in keep], "e": [round(float(equity[i])) for i in keep], "d": [round(float(drawdown[i])) for i in keep]}
+    more = "".join(_draw_detail(s, n) for n in (False, True)) if s.get("details") or (s.get("months") and not s.get("show_months")) else ""
+    if s.get("report"):
+        more += f"<h2>Report card</h2><pre>{html.escape(str(s['report']))}</pre>"
+    body = "".join(_draw(s, n, days, equity, drawdown) for n in (False, True)) + (f"<details><summary>More detail</summary>{more}</details>" if more else "")
+    return _page(s, body, curve)
+
+
+def _page(s: dict, body: str, curve: dict | None) -> str:
+    tail = "" if curve is None else (f'<button type="button">Save PNG</button><div class="tip"></div></div><script type="application/json" id="curve">{json.dumps(curve, separators=(",", ":"))}</script><script>{_JS}</script>')
+    return (f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{html.escape(s["title"])}</title>'
+            f'<style id="fonts">{_assets()[1]}</style><style>{_CSS}</style></head><body><div class="ts">{body}{tail or "</div>"}</body></html>')
+
+
+# ------------------------------------------------------------------------------------- figures from daily P&L
 def monthly_table(daily: pd.Series) -> pd.DataFrame:
     """Net P&L by year (rows) and month (columns), with a year total."""
     idx = pd.to_datetime(pd.Index(daily.index))
     m = daily.groupby([idx.year, idx.month]).sum().unstack(fill_value=np.nan)
     m = m.reindex(columns=range(1, 13))
-    m.columns = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    m.columns = MONTHS
     m["Year"] = m.sum(axis=1)
     m.insert(0, "", [str(y) for y in m.index])
     return m.reset_index(drop=True)
-
-
-def _heat(table: pd.DataFrame) -> str:
-    """The monthly table with each month shaded by its size: blue above zero, red below. The numbers stay readable without the colour."""
-    months = list(table.columns[1:-1])
-    top = float(np.nanmax(np.abs(table[months].to_numpy(float)))) or 1.0
-    rows = []
-    for row in table.itertuples(index=False):
-        cells = [f"<td>{html.escape(str(row[0]))}</td>"]
-        for v in row[1:-1]:
-            shade = "" if np.isnan(v) else f' style="background:color-mix(in srgb,var({"--line" if v >= 0 else "--dd"}) {8 + 42 * abs(v) / top:.0f}%,var(--surface))"'
-            cells.append(f'<td class="m"{shade}>{"" if np.isnan(v) else f"{v:,.0f}"}</td>')
-        rows.append("<tr>" + "".join(cells) + f"<td><strong>{row[-1]:,.0f}</strong></td></tr>")
-    head = "".join(f"<th>{html.escape(str(c))}</th>" for c in table.columns)
-    return f'<div class="scroll"><table class="heat"><thead><tr>{head}</tr></thead><tbody>{"".join(rows)}</tbody></table></div>'
-
-
-def _bars(labels: list[str], values, tips: list[str], label: str = "", show: bool = True, colours=None, width: int = 460, height: int = 210) -> str:
-    """Bar chart as inline SVG, blue above zero and red below. show: print the value on each bar."""
-    values = [float(v) for v in values]
-    l, r, t, b = 48, 10, 20, 26
-    ticks = _nice_ticks(min(0.0, *values), max(0.0, *values))
-    lo, hi = min(ticks[0], *values), max(ticks[-1], *values)
-    if show and lo < 0:
-        lo -= (hi - lo) * 0.08                                # room for the value under the lowest bar
-    slot = (width - l - r) / len(values)
-    thick = min(44.0, slot * 0.72) if show else max(1.0, slot - 2)
-
-    def Y(v):
-        return t + (hi - v) / (hi - lo) * (height - t - b)
-
-    parts = [f'<svg viewBox="0 0 {width} {height}" role="img" aria-label="{html.escape(label)}">']
-    parts += [f'<line class="gridline" x1="{l}" x2="{width - r}" y1="{Y(k):.1f}" y2="{Y(k):.1f}"/><text class="axis" x="{l - 8}" y="{Y(k) + 4:.1f}" text-anchor="end">{_short(k)}</text>' for k in ticks]
-    every, last = max(1, int(np.ceil(46 / slot))), len(values) - 1
-    for i, (text, v, tip) in enumerate(zip(labels, values, tips)):
-        x, down = l + slot * (i + 0.5), (colours[i] if colours is not None else v) < 0
-        parts.append(f'<rect class="bar{" down" if down else ""}" x="{x - thick / 2:.1f}" y="{min(Y(v), Y(0)):.1f}" width="{thick:.1f}" height="{abs(Y(v) - Y(0)):.1f}" rx="{2 if show else 1}"><title>{html.escape(tip)}</title></rect>')
-        if show and v:
-            parts.append(f'<text class="val" x="{x:.1f}" y="{Y(v) + (14 if v < 0 else -5):.1f}" text-anchor="middle">{_short(v)}</text>')
-        if text and (show or i % every == 0 or (i == last and i % every > every / 2)):
-            parts.append(f'<text class="axis" x="{x:.1f}" y="{height - 8}" text-anchor="middle">{html.escape(text)}</text>')
-    return f'<div class="card">{"".join(parts)}</svg></div>'
-
-
-def _histogram(values: np.ndarray, label: str, unit: str) -> str:
-    """Distribution of the outcomes in about 25 equal bins with an edge at zero. The outer bins hold everything beyond the 1st and 99th percentile."""
-    lo, hi = (float(x) for x in np.percentile(values, [1, 99]))
-    lo, hi = min(lo, 0.0), max(hi, 0.0)
-    step = _nice_ticks(lo, hi, 25)
-    width = step[1] - step[0] if len(step) > 1 else 1.0
-    edges = np.arange(np.floor(lo / width), np.ceil(hi / width) + 1) * width
-    if len(edges) < 2:
-        edges = np.array([0.0, width])
-    counts = np.histogram(np.clip(values, edges[0], edges[-1]), edges)[0]
-    ends = [("up to " if i == 0 else "") + (f"{a:,.0f} to {b:,.0f}" if 0 < i < len(counts) - 1 else f"{b:,.0f}" if i == 0 else f"{a:,.0f} and above") for i, (a, b) in enumerate(zip(edges[:-1], edges[1:]))]
-    return _bars([_short(a) for a in edges[:-1]], counts, [f"{e}: {c:,} {unit}" for e, c in zip(ends, counts)], label, show=False, colours=edges[:-1])
 
 
 def yearly_table(daily: pd.Series) -> pd.DataFrame:
@@ -214,137 +539,154 @@ def drawdown_table(daily: pd.Series, top: int = 5) -> pd.DataFrame:
     return table.sort_values("depth", ascending=False).head(top).reset_index(drop=True)
 
 
-def _two(*blocks) -> str:
-    return '<div class="two">' + "".join(f"<div>{b}</div>" for b in blocks if b) + "</div>"
-
-
-def _performance(daily: pd.Series, what: str = "") -> list[str]:
-    """The sections every tear sheet shares. All of them only need the net P&L per session."""
-    dates, equity, dd = _curves(daily)
-    out = [f"<h2>{what}Equity, net of costs</h2>" + _chart(dates, [("net equity", equity, "--line")], area="--fill", label="Cumulative net profit and loss by session"),
-           f"<h2>{what}Drawdown</h2>" + _chart(dates, [("drawdown", dd, "--dd")], height=150, area="--ddfill", label="Drawdown from the equity peak by session"),
-           "<h2>Monthly net P&amp;L</h2>" + _heat(monthly_table(daily)),
-           "<h2>By year</h2>" + _table(yearly_table(daily).rename(columns={"year": "", "net": "net P&L", "sharpe": "Sharpe", "max_drawdown": "max drawdown", "best_day": "best day", "worst_day": "worst day",
-                                                                            "winning_days": "winning days"}), {"Sharpe": "{:.2f}", "winning days": "{:.0%}"})]
-    window, traded, rolling = 126, daily[daily != 0].to_numpy(float), ""
-    if len(daily) >= 2 * window:
-        roll = daily.astype(float).rolling(window)
-        ratio = (roll.mean() / roll.std().where(lambda s: s > 1e-9) * np.sqrt(252)).iloc[window - 1:].fillna(0.0)
-        rolling = "<h2>Rolling Sharpe, 126 sessions</h2>" + _chart([str(d) for d in ratio.index], [("Sharpe", ratio.to_numpy(float), "--line")], height=210, label="Annualised Sharpe over the previous 126 sessions", width=460, digits=1)
-    spread = "<h2>Distribution of daily P&amp;L</h2>" + _histogram(traded, "Number of days by net profit and loss", "days") if len(traded) else ""
-    out.append(_two(rolling, spread))
-    day = pd.to_datetime(pd.Index(daily.index)).day_of_week.to_numpy()
-    names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-    used = [k for k in range(7) if (day == k).any()]
-    nets = [float(daily.to_numpy(float)[day == k].sum()) for k in used]
-    weekdays = "<h2>Net P&amp;L by weekday</h2>" + _bars([names[k] for k in used], nets, [f"{names[k]}: {v:,.0f}" for k, v in zip(used, nets)], "Net profit and loss by weekday")
-    worst = drawdown_table(daily)
-    worst["sessions"] = worst["sessions"].astype(str)
-    out.append(_two(weekdays, "<h2>Largest drawdowns</h2>" + _table(worst.rename(columns={"start": "began"})) if len(worst) else ""))
-    return out
-
-
-def _tiles(items) -> str:
-    return '<div class="tiles">' + "".join(f'<div class="tile"><b>{html.escape(v)}</b><span>{html.escape(k)}</span></div>' for k, v in items) + "</div>"
-
-
-def _page(title: str, sub: str, body: list[str]) -> str:
-    return (f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
-            f'<title>{html.escape(title)}</title><style>{_CSS}</style></head><body><div class="ts"><div class="wrap"><h1>{html.escape(title)}</h1>'
-            f'<p class="sub">{html.escape(sub)}</p>{"".join(body)}'
-            f'<p class="note">Made with futures-workbench. A backtest is a simulation under stated assumptions, not a forecast. Not trading advice.</p>'
-            f'</div></div><script>{_JS}</script></body></html>')
-
-
-def _curves(daily: pd.Series) -> tuple[list[str], np.ndarray, np.ndarray]:
-    equity = daily.cumsum()
-    dd = equity - equity.cummax().clip(lower=0)
-    return [str(d) for d in daily.index], equity.to_numpy(float), dd.to_numpy(float)
-
-
-def render(result: engine.Result, title: str | None = None, card_text: str | None = None) -> str:
-    """Tear sheet of one backtest result. card_text: the report card from research.card_text, shown verbatim."""
-    m, daily, t = result.metrics(), result.daily, result.trades
-    title = title or str(result.meta.get("strategy", "Backtest"))
-    c = result.costs
-    sub = (f"{result.instrument.symbol}, {daily.index[0]} to {daily.index[-1]}, {len(daily):,} sessions. Costs: {c.commission_per_side:g} per side, "
-           f"{c.market_slip_ticks:g} tick(s) slippage on market fills, {c.stop_slip_ticks:g} on stops.")
-    if result.instrument.symbol in ("SYNES", "SYNNQ"):
-        sub = "Synthetic prices with no edge. This is not market data or a result of the strategy on a real market. " + sub
-    params = {k: v for k, v in (result.meta.get("params") or {}).items() if v is not None}
-    if params:
-        sub += " Parameters: " + ", ".join(f"{str(k).replace('_', ' ')} {v}" for k, v in params.items()) + "."
-    body = []
-    if not m["trades"]:
-        return _page(title, sub, ["<p>No trades.</p>"])
-    body.append(_tiles([("Net P&L", f"{m['net']:,.0f}"), ("Sharpe (annual)", f"{m['sharpe']:.2f}"), ("Max drawdown", f"{m['max_drawdown']:,.0f}"),
-                        ("Profit factor", f"{m['profit_factor']:.2f}"),
-                        ("Trades", f"{m['trades']:,}"), ("Win rate", f"{m['win_rate']:.0%}"), ("Average trade", f"{m['avg_trade']:,.2f}"), ("Worst day", f"{m['worst_day']:,.0f}")]))
-    body += _performance(daily)
-    hour = pd.to_datetime(t["entry_ts"], utc=True).dt.tz_convert("America/New_York").dt.hour
-    by_hour = t.groupby(hour)["net"].agg(["sum", "size"])
-    hours = "<h2>Net P&amp;L by entry hour, ET</h2>" + _bars([f"{h:02d}" for h in by_hour.index], by_hour["sum"], [f"{h:02d}:00 to {h:02d}:59: {v:,.0f} from {k:,} trades" for h, v, k in by_hour.itertuples()],
-                                                             "Net profit and loss by hour of entry", show=len(by_hour) <= 8)
-    costs = pd.DataFrame([{"": "Gross (before costs)", "amount": m["gross"], "per trade": m["gross"] / m["trades"]},
-                          {"": "Slippage", "amount": -m["slippage"], "per trade": -m["slippage"] / m["trades"]},
-                          {"": "Commission", "amount": -m["commission"], "per trade": -m["commission"] / m["trades"]},
-                          {"": "Net", "amount": m["net"], "per trade": m["net"] / m["trades"]}])
-    cost_table = "<h2>Costs</h2>" + _table(costs, {"per trade": "{:,.2f}"})
-    by = t.groupby("reason").agg(trades=("net", "size"), net=("net", "sum"), average=("net", "mean"), win_rate=("net", lambda s: float((s > 0).mean()))).reset_index()
-    by["trades"] = by["trades"].astype(str)
-    body.append(_two(cost_table, "<h2>Exits</h2>" + _table(by.rename(columns={"reason": "", "win_rate": "win rate"}), {"average": "{:,.2f}", "win rate": "{:.0%}"})))
-    side = t.assign(side=t["side"].map({1: "long", -1: "short"})).groupby("side").agg(trades=("net", "size"), net=("net", "sum"), average=("net", "mean")).reset_index()
-    side["trades"] = side["trades"].astype(str)
-    sides = "<h2>Long and short</h2>" + _table(side.rename(columns={"side": ""}), {"average": "{:,.2f}"})
-    if len(t) > (daily != 0).sum():                           # with one trade a day this repeats the chart of daily P&L
-        body += [_two("<h2>Distribution of trades</h2>" + _histogram(t["net"].to_numpy(float), "Number of trades by net profit and loss", "trades"), hours), sides]
-    else:
-        body.append(_two(hours, sides))
-    if card_text:
-        body.append("<h2>Report card</h2><pre>" + html.escape(card_text) + "</pre>")
-    if result.open_at_end:
-        body.append(f"<p class='note'>{result.open_at_end} trade(s) still open at the end of the data were dropped.</p>")
-    return _page(title, sub, body)
-
-
-def render_daily(daily: pd.Series, title: str = "Result", sub: str = "", trades: int | None = None) -> str:
-    """Tear sheet from the net P&L per session alone, for a trade list made in another program (see portfolio.load_trades)."""
+def period_stats(daily: pd.Series, trades: pd.Series | None = None) -> dict:
+    """The rows of the period table. trades: net of each trade, for the count, profit factor and win rate; without it they are
+    calculated from the days that traded."""
     daily = daily.astype(float)
-    traded = daily[daily != 0]
-    won, lost = float(traded[traded > 0].sum()), -float(traded[traded < 0].sum())
-    span = f"{daily.index[0]} to {daily.index[-1]}, {len(daily):,} sessions." if len(daily) else ""
-    if traded.empty:
-        return _page(title, span, ["<p>No trades.</p>"])
-    items = [("Net P&L", f"{daily.sum():,.0f}"), ("Sharpe (annual)", f"{stats.sharpe(daily) * np.sqrt(252):.2f}"), ("Max drawdown", f"{_portfolio.max_drawdown(daily):,.0f}"),
-             ("Profit factor (days)", f"{won / lost:.2f}" if lost else "no losing days")]
-    items += [("Trades", f"{trades:,}")] if trades else [("Days traded", f"{len(traded):,}")]
-    items += [("Winning days", f"{(traded > 0).mean():.0%}"), ("Best day", f"{daily.max():,.0f}"), ("Worst day", f"{daily.min():,.0f}")]
-    return _page(title, f"{span} {sub}".strip(), [_tiles(items)] + _performance(daily))
+    each = daily[daily != 0] if trades is None else trades.astype(float)
+    won, lost = float(each[each > 0].sum()), -float(each[each < 0].sum())
+    n = len(each)
+    return {("days_traded" if trades is None else "trades"): n, "net": float(daily.sum()), "net_per_year": float(daily.mean() * 252) if len(daily) else 0.0, "sharpe": stats.sharpe(daily) * np.sqrt(252),
+            "profit_factor": won / lost if lost > 0 else float("nan"), "win_rate": float((each > 0).mean()) if n else float("nan"), "avg_trade": float(each.mean()) if n else float("nan"),
+            "max_drawdown": _portfolio.max_drawdown(daily), "worst_day": float(daily.min()) if len(daily) else 0.0}
 
 
-def render_portfolio(book: _portfolio.Portfolio, title: str = "Portfolio") -> str:
-    """Tear sheet of a portfolio: the book's curve, each component's, and how they move together."""
-    s, total = book.summary(), book.total
-    dates = [str(d) for d in total.index]
-    names = list(book.daily.columns)
-    sub = f"{len(names)} components, {total.index[0]} to {total.index[-1]}, {len(total):,} sessions. Sizes: " + ", ".join(f"{n} x{book.sizes[n]:g}" for n in names)
-    many = len(names) > 1
-    body = [_tiles([("Net P&L", f"{s['net']:,.0f}"), ("Sharpe (annual)", f"{s['sharpe']:.2f}"), ("Max drawdown", f"{s['max_drawdown']:,.0f}"), ("Best day", f"{s['best_day']:,.0f}"), ("Worst day", f"{s['worst_day']:,.0f}"),
-                    ("Losing days", f"{s['losing_days']:.0%}")]
-                   + ([("Mean correlation", f"{s['mean_pairwise_correlation']:.2f}"), ("Drawdown reduction", f"{1 - 1 / s['drawdown_diversification']:.0%}" if s["drawdown_diversification"] > 0 else "-")] if many else []))]
-    shared = _performance(total, "Portfolio ")
-    body += shared[:2]
-    shown = names[:8]
-    legend = '<div class="legend">' + "".join(f'<span><i style="background:var(--s{k + 1})"></i>{html.escape(n)}</span>' for k, n in enumerate(shown)) + "</div>"
-    lines = [(n, book.daily[n].cumsum().to_numpy(float), f"--s{k + 1}") for k, n in enumerate(shown)]
-    more = f"<p class='note'>The first 8 of {len(names)} components are drawn; all are in the table below.</p>" if len(names) > 8 else ""
-    body.append("<h2>Component equity</h2>" + legend + _chart(dates, lines, label="Cumulative net profit and loss of each component") + more)
-    comp = book.components().rename(columns={"component": "", "max_drawdown": "max drawdown", "share_of_net": "share of net", "corr_to_rest": "corr. to rest",
-                                             "net_on_worst_days": "net on book's worst 5% days", "book_sharpe_without": "book Sharpe without it"})
-    body.append("<h2>Components</h2>" + _table(comp, {"size": "{:g}", "sharpe": "{:.2f}", "share of net": "{:.0%}", "corr. to rest": "{:.2f}", "book Sharpe without it": "{:.2f}"}))
-    corr = book.correlation()
-    corr.insert(0, "", corr.index)
-    body.append("<h2>Correlation of daily P&amp;L</h2>" + _table(corr.reset_index(drop=True), {n: "{:.2f}" for n in names}))
-    if many:
-        body.append("<p class='note'>Drawdown reduction compares the drawdown of the portfolio to the sum of the drawdowns of its components.</p>")
-    return _page(title, sub, body + shared[2:])
+def split_periods(first, last) -> list[dict]:
+    """Columns when none are given: each year of a short history or the two halves of a long one, then the whole."""
+    years, first, last = list(range(first.year, last.year + 1)), first, last
+
+    def block(a, b):
+        return {"label": str(a) if a == b else f"{a}-{b % 100:02d}", "start": max(first, dt.date(a, 1, 1)), "end": min(last, dt.date(b, 12, 31))}
+    whole = {**block(years[0], years[-1]), "label": block(years[0], years[-1])["label"] if len(years) > 3 else "All"}
+    if len(years) == 1:
+        return [whole]
+    parts = [block(y, y) for y in years] if len(years) <= 3 else [block(years[0], years[(len(years) - 1) // 2]), block(years[(len(years) - 1) // 2 + 1], years[-1])]
+    return parts + [whole]
+
+
+def _summary(daily: pd.Series, trades: pd.DataFrame | None, periods, shared: dict) -> dict:
+    """The parts every sheet shares. periods: [{"label", "start", "end", "holdout"}]; trades needs exit_session and net."""
+    daily = daily.astype(float)
+    dates = [pd.Timestamp(d).date() for d in daily.index]
+    at = pd.Index(dates)
+    cols, windows = [], []
+    for p in periods or split_periods(dates[0], dates[-1]):
+        a, b = pd.Timestamp(p["start"]).date(), pd.Timestamp(p["end"]).date()
+        part = daily[(at >= a) & (at <= b)]
+        if not len(part):
+            continue
+        some = None if trades is None else trades.loc[(trades["exit_session"] >= a) & (trades["exit_session"] <= b), "net"]
+        cols.append({"label": p["label"], "holdout": bool(p.get("holdout")), **period_stats(part, some)})
+        if periods and (a > dates[0] or b < dates[-1]):
+            windows.append({"label": p["label"], "start": str(a), "end": str(b), "holdout": bool(p.get("holdout")), "shade": a > dates[0]})
+    equity = daily.cumsum().to_numpy(float)
+    month = daily.groupby([f"{d:%Y-%m}" for d in dates]).sum()
+    year = daily.groupby([d.year for d in dates]).sum()
+    details = []
+    worst = drawdown_table(daily)
+    if len(worst):
+        details.append({"title": "Largest drawdowns", "columns": ["Began", "Low", "Recovered", "Depth", "Sessions"], "rows": [[r.start, r.low, r.recovered, money(-r.depth), f"{r.sessions:,}"] for r in worst.itertuples()]})
+    window = 126
+    if len(daily) >= 2 * window:
+        roll = daily.rolling(window)
+        ratio = (roll.mean() / roll.std().where(lambda v: v > 1e-9) * np.sqrt(252)).iloc[window - 1:].fillna(0.0)
+        details.append({"title": "Rolling Sharpe, 126 sessions", "dates": [str(d) for d in dates[window - 1:]], "values": ratio.to_numpy(float)})
+    traded = daily[daily != 0].to_numpy(float)
+    if len(traded):
+        details.append({"title": "Number of days by net ($)", **_histogram(traded)})
+    day = np.array([d.weekday() for d in dates])
+    used = [k for k in range(7) if (day == k).any()]
+    details.append({"title": "Net by weekday ($)", "labels": [["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][k] for k in used], "values": [float(daily.to_numpy()[day == k].sum()) for k in used]})
+    return {"curve": {"dates": dates, "equity": equity}, "windows": windows, "periods": cols, "years": [{"year": int(y), "net": float(v)} for y, v in year.items()],
+            "months": {k: float(v) for k, v in month.items()}, "details": details, **shared}
+
+
+def _histogram(values: np.ndarray) -> dict:
+    """About 25 equal bins with an edge at zero. The outer bins hold everything beyond the 1st and 99th percentile."""
+    lo, hi = (float(x) for x in np.percentile(values, [1, 99]))
+    lo, hi = min(lo, 0.0), max(hi, 0.0)
+    step = _nice_ticks(lo, hi, 25)
+    width = step[1] - step[0] if len(step) > 1 else 1.0
+    edges = np.arange(np.floor(lo / width), np.ceil(hi / width) + 1) * width
+    if len(edges) < 2:
+        edges = np.array([0.0, width])
+    counts = np.histogram(np.clip(values, edges[0], edges[-1]), edges)[0]
+    return {"labels": [_short(a) if width >= 1 else f"{a:.2g}" for a in edges[:-1]], "values": [int(c) for c in counts], "tones": [float(a) for a in edges[:-1]], "show": False}
+
+
+# --------------------------------------------------------------------------------------------- the three sheets
+def render(result: engine.Result, title: str | None = None, card_text: str | None = None, periods: list[dict] | None = None, subtitle: str | None = None) -> str:
+    """Tear sheet of one backtest. periods: [{"label", "start", "end", "holdout"}] for the table and the marked parts of the
+    curve. card_text: the report card from research.card_text, shown as it is under "More detail"."""
+    m, daily, t, c, symbol = result.metrics(), result.daily, result.trades, result.costs, result.instrument.symbol
+    title = title or f"{result.meta.get('title') or _pretty(result.meta.get('strategy', 'Backtest'))}, {symbol}"
+    if subtitle is None:
+        params = {k: v for k, v in (result.meta.get("params") or {}).items() if v is not None}
+        about, name = result.meta.get("about") or "", f"{result.meta.get('title')}: "
+        if about.lower().startswith(name.lower()):             # the title above already says it
+            about = about[len(name):][:1].upper() + about[len(name):][1:]
+        subtitle = " ".join(x for x in (about, "Settings: " + ", ".join(f"{str(k).replace('_', ' ')} {v}" for k, v in params.items()) + "." if params else "") if x)
+    if symbol in ("SYNES", "SYNNQ"):
+        subtitle = "Synthetic prices with no edge. This is not market data or a result of the strategy on a real market. " + subtitle
+    if not m["trades"]:
+        return render_summary({"title": title, "subtitle": subtitle.strip()})
+    s = _summary(daily, t, periods, {
+        "title": title, "subtitle": subtitle.strip(), "ylabel": f"Cumulative net, {symbol} ($)",
+        "cost_note": f"${c.commission_per_side:,.2f} per side, slippage in ticks: market fills {c.market_slip_ticks:g}, stop fills {c.stop_slip_ticks:g}, target fills none. Sharpe: daily x sqrt(252)."})
+    n = m["trades"]
+    s["details"].append({"title": "Costs", "columns": ["", "Total", "Per trade"], "rows": [[k, money(v), money(v / n, True)] for k, v in (("Gross", m["gross"]), ("Slippage", -m["slippage"]), ("Commission", -m["commission"]), ("Net", m["net"]))]})
+
+    def split(key, first):
+        rows = [[str(k), f"{len(g):,}", money(g.sum()), money(g.mean(), True), f"{(g > 0).mean():.0%}"] for k, g in t.groupby(key)["net"]]
+        return {"title": first, "columns": ["", "Trades", "Net", "Average", "Win rate"], "rows": rows}
+    s["details"] += [split(t["reason"].rename("k"), "Exits"), split(t["side"].map({1: "Long", -1: "Short"}).rename("k"), "Long and short")]
+    hour = pd.to_datetime(t["entry_ts"], utc=True).dt.tz_convert("America/New_York").dt.hour
+    by = t.groupby(hour)["net"].sum()
+    s["details"].append({"title": "Net by entry hour, ET ($)", "labels": [f"{h:02d}" for h in by.index], "values": [float(v) for v in by], "show": len(by) <= 12})
+    if result.open_at_end:
+        s["details"][-1]["note"] = f"{result.open_at_end} trade(s) still open at the end of the data were dropped."
+    if card_text:
+        s["report"] = card_text
+    return render_summary(s)
+
+
+def render_daily(daily: pd.Series, title: str = "Result", sub: str = "", trades: int | None = None, periods: list[dict] | None = None) -> str:
+    """Tear sheet from the net P&L per session alone, for a trade list made in another program (see portfolio.load_trades)."""
+    if not len(daily) or not (daily != 0).any():
+        return render_summary({"title": title})
+    count = f" {trades:,} trades." if trades else ""
+    return render_summary(_summary(daily, None, periods, {"title": title, "subtitle": f"{daily.index[0]} to {daily.index[-1]}.{count} {sub}".strip(), "basis": "days",
+                                                          "cost_note": "Calculated from the net of each day. Sharpe: daily x sqrt(252)."}))
+
+
+def render_portfolio(book: _portfolio.Portfolio, title: str = "Portfolio", periods: list[dict] | None = None, note: str = "") -> str:
+    """Tear sheet of a portfolio: headline figures, the portfolio's curve and periods, its strategies, and the monthly grid."""
+    s, total, names = book.summary(), book.total.astype(float), list(book.daily.columns)
+    if not (total != 0).any():
+        return render_summary({"title": title})
+    traded, year = total[total != 0], total.mean() * 252
+    month = total.groupby([f"{pd.Timestamp(d):%Y-%m}" for d in total.index]).sum()
+    worst = drawdown_table(total, 1)
+    dd = s["max_drawdown"]
+    good = lambda v: "good" if v > 0 else "bad"
+    tiles = [("Net", money(s["net"]), f"{len(total):,} sessions", good(s["net"])), ("Net per year", money(year), f"mean {money(total.mean(), True)}/day", good(year)),
+             ("Daily Sharpe", f"{s['sharpe']:.2f}", f"s.d. {money(total.std(ddof=1), True)}/day", good(s["sharpe"])),
+             ("Max drawdown", money(-dd), f"{worst.start[0]} to {worst.low[0]}" if len(worst) else "", "bad"),
+             ("Return / max DD", f"{year / dd:.1f}x" if dd > 0 else "n/a", "net per year / max DD", ""),
+             ("Worst day", money(s["worst_day"]), str(total.idxmin()), "bad"), ("Best day", money(s["best_day"]), str(total.idxmax()), ""),
+             ("Positive days", f"{(traded > 0).mean():.0%}", f"of {len(traded):,} days with trades", ""), ("Positive months", f"{(month > 0).mean():.0%}", f"of {len(month)} months", ""),
+             ("Mean correlation", f"{s['mean_pairwise_correlation']:.2f}" if len(names) > 1 else "n/a", "between pairs, daily", "")]
+    comp = book.components()
+    members = {"title": "Strategies", "columns": ["Strategy", "Size", "Net", "Share", "Sharpe alone", "Max drawdown", "Corr to rest"],
+               "rows": [[r.component, f"{r.size:g}", money(r.net), "n/a" if np.isnan(r.share_of_net) else f"{r.share_of_net:.0%}", f"{r.sharpe:.2f}", money(-r.max_drawdown), f"{r.corr_to_rest:.2f}"] for r in
+                        comp.rename(columns={"size": "size_"}).assign(size=comp["size"]).itertuples()]}
+    out = _summary(total, None, periods, {"title": title, "subtitle": f"{note} {', '.join(f'{n} x{book.sizes[n]:g}' for n in names)}.".strip(), "tiles": tiles, "tiles_title": f"{total.index[0]} to {total.index[-1]}", "basis": "days",
+                                          "members": members, "show_months": True, "ylabel": "Cumulative net, portfolio ($)", "cost_note": "Sum of the daily nets of the strategies at their sizes. Sharpe: daily x sqrt(252)."})
+    if len(names) > 1:
+        corr = book.correlation()
+        short = [n if len(n) <= 18 else n[:17] + "\u2026" for n in names]
+        if len(names) <= 10:
+            out["details"].insert(0, {"title": "Correlation of daily net", "columns": [""] + short, "rows": [[short[i]] + [f"{v:.2f}" for v in corr.iloc[i]] for i in range(len(names))]})
+        out["details"].insert(0, {"title": "Effect of each strategy", "columns": ["Strategy", "Net on the portfolio's worst 5% of days", "Portfolio Sharpe without it"],
+                                  "rows": [[r.component, money(r.net_on_worst_days), f"{r.book_sharpe_without:.2f}"] for r in comp.itertuples()]})
+    return render_summary(out)

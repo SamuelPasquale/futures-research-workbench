@@ -159,7 +159,9 @@ class Workbench:
     def report(self, req: dict) -> dict:
         with self._lock:
             frames, sizes = self.ws.book(req.get("items"), req.get("start"), req.get("end"))
-        return {"html": tearsheet.render_portfolio(portfolio.combine({k: d["net"] for k, d in frames.items()}, sizes), str(req.get("title") or "Portfolio")[:80])}
+            sample = any(r["kind"] == "sample" for r in self.ws.results() if r["key"] in frames)
+        return {"html": tearsheet.render_portfolio(portfolio.combine({k: d["net"] for k, d in frames.items()}, sizes), str(req.get("title") or "Portfolio")[:80],
+                                                   note="Includes sample results, which are random trades with a profit built in." if sample else "")}
 
     def tearsheet(self, req: dict) -> dict:
         """The tear sheet of one saved result, whichever program its trades came from."""

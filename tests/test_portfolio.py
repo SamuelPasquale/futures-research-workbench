@@ -1,4 +1,6 @@
 import datetime as dt
+import json
+import re
 
 import numpy as np
 import pandas as pd
@@ -88,8 +90,8 @@ def test_yearly_and_drawdown_tables():
 def test_tear_sheet_from_daily_results_only():
     d = days(np.random.default_rng(1).normal(5, 100, 400))
     page = tearsheet.render_daily(d, "<b>Mine</b>", "From a trade list.", trades=321)
-    assert "&lt;b&gt;Mine" in page and "<b>Mine" not in page and "321" in page and f"{d.sum():,.0f}" in page and page.count("<svg") >= 5
-    assert "nan" not in page.lower().replace("financ", "") and "No trades" in tearsheet.render_daily(d * 0)
+    assert "&lt;b&gt;Mine" in page and "<b>Mine" not in page and "321" in page and f"{d.sum():,.0f}" in page and page.count("<svg") >= 2
+    assert "nan" not in re.sub(r"base64,[^)]*", "", page).lower() and "No trades" in tearsheet.render_daily(d * 0)
     for odd in (days([-5.0, -1]), days([0.0, 3]), days([1e-3, -1e-3, 0])):       # very short or one-sided histories
         assert "<svg" in tearsheet.render_daily(odd)
 
@@ -98,16 +100,42 @@ def test_tear_sheets_render(results, tmp_path):
     r = results["orb"]
     study = research.Study(str(tmp_path / "l.jsonl"))
     page = tearsheet.render(r, card_text=research.card_text(study.report(r, "orb")))
-    assert page.startswith("<!DOCTYPE html>") and page.count("<svg") >= 5 and "Report card" in page and "<h2>Costs</h2>" in page and "Largest drawdowns" in page
+    assert page.startswith("<!DOCTYPE html>") and page.count("<svg") >= 4 and "Report card" in page and ">Costs<" in page and "Largest drawdowns" in page
+    assert "Opening range breakout, SYNES" in page and "Synthetic prices with no edge" in page and "Save PNG" in page
     assert "http://" not in page and "https://" not in page and "<script src" not in page       # self-contained
     assert f"{r.metrics()['net']:,.0f}" in page and "polyline" in page
     book = portfolio.combine(results, {"sma_cross": 2})
     page = tearsheet.render_portfolio(book, "Three examples")
-    assert page.count("<svg") >= 5 and "Correlation of daily P&amp;L" in page and "sma_cross x2" in page and "var(--s3)" in page
+    assert "Correlation of daily net" in page and "sma_cross x2" in page and "Positive months" in page
     empty = strategies.run(examples.OpeningRangeBreakout(min_range_ticks=10 ** 6), synth.generate("SYNES", "2023-01-02", "2023-01-06"))
     assert "No trades" in tearsheet.render(empty)
     hostile = tearsheet.render(r, title="<script>alert(1)</script>")
     assert "<script>alert(1)</script>" not in hostile
+
+
+def test_tear_sheet_periods_match_the_data():
+    d = days(np.random.default_rng(3).normal(20, 300, 1000), "2020-01-01")
+    trades = pd.DataFrame({"exit_session": list(d.index), "net": d.to_numpy()})
+    periods = [{"label": "Design", "start": "2020-01-01", "end": "2021-12-31"}, {"label": "Holdout", "start": "2022-01-01", "end": "2030-01-01", "holdout": True}]
+    s = tearsheet._summary(d, trades, periods, {"title": "x"})
+    late = d[[x.year >= 2022 for x in d.index]]
+    hold = s["periods"][1]
+    assert hold["net"] == pytest.approx(late.sum()) and hold["trades"] == len(late) and hold["max_drawdown"] == pytest.approx(portfolio.max_drawdown(late))
+    assert hold["sharpe"] == pytest.approx(late.mean() / late.std(ddof=1) * 252 ** 0.5) and hold["net_per_year"] == pytest.approx(late.mean() * 252)
+    assert [w["holdout"] for w in s["windows"]] == [False, True]
+    assert sum(y["net"] for y in s["years"]) == pytest.approx(d.sum()) and sum(s["months"].values()) == pytest.approx(d.sum())
+    assert [p["label"] for p in tearsheet.split_periods(dt.date(2023, 3, 1), dt.date(2024, 5, 1))] == ["2023", "2024", "All"]
+    assert [p["label"] for p in tearsheet.split_periods(dt.date(2010, 1, 1), dt.date(2026, 5, 1))] == ["2010-18", "2019-26", "2010-26"]
+
+
+def test_tear_sheet_from_a_summary():
+    """Figures from another program, with only some of the sections."""
+    s = json.loads(json.dumps({"title": "Weekly", "curve": {"dates": ["2024-01-05", "2024-01-12", "2024-01-19"], "equity": [100, -50, 220]}, "years": [{"year": 2024, "net": 220}],
+                               "periods": [{"label": "All", "holdout": True, "trades": 3, "net": 220, "win_rate": None}]}))
+    page = tearsheet.render_summary(s)
+    assert ">$220<" in page and "Win rate" not in page and "More detail" not in page and '"d":[0,-150,0]' in page
+    with pytest.raises(ValueError):
+        tearsheet.render_summary({"title": "x", "curve": {"dates": ["2024-01-12", "2024-01-05"], "equity": [1, 2]}})
 
 
 def test_cli_tearsheet_and_portfolio(tmp_path, capsys):

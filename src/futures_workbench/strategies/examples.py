@@ -38,6 +38,7 @@ class OpeningRangeBreakout:
     min_range_ticks: int = 8
     tick: float | None = None
     name: str = "orb"
+    title = "Opening range breakout"
 
     @property
     def params(self) -> dict:
@@ -74,6 +75,7 @@ class MovingAverageCross:
     entry_from: str = "09:45"
     entry_until: str = "15:00"
     name: str = "sma_cross"
+    title = "Moving average crossover"
 
     @property
     def params(self) -> dict:
@@ -104,6 +106,7 @@ class DonchianBreakout:
     entry_until: str = "15:00"
     tick: float | None = None
     name: str = "donchian"
+    title = "Donchian channel breakout"
 
     @property
     def params(self) -> dict:

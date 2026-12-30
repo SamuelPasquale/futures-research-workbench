@@ -16,6 +16,7 @@ RULES = [
 ]
 DATA_EXT = (".dbn", ".zst", ".parquet", ".feather", ".h5", ".hdf5", ".ncd", ".nrd", ".sqlite", ".db", ".pkl", ".npz", ".npy")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp")
+FONTS = {"src/futures_workbench/assets/inter-400.woff2", "src/futures_workbench/assets/inter-700.woff2"}      # the tear sheet font, by exact path
 MAX_BYTES = 300_000
 SELF = os.path.join("scripts", "scan_private.py")
 
@@ -41,7 +42,7 @@ def main():
         if rel.lower().endswith(DATA_EXT):
             bad.append((rel, 0, "data file type", rel)); continue
         size = os.path.getsize(p)
-        if rel.lower().endswith(IMAGE_EXT) and size <= MAX_BYTES:
+        if (rel.lower().endswith(IMAGE_EXT) or rel in FONTS) and size <= MAX_BYTES:
             continue
         if size > MAX_BYTES:
             bad.append((rel, 0, "file over %d bytes (market data?)" % MAX_BYTES, str(size))); continue
