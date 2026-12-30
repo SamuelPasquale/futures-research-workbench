@@ -315,8 +315,8 @@ They include $2.25 per side in fees and slippage of 1 tick on entries and timed 
 
 ![Tear sheet of the volatility breakout, 2010 to 2026](docs/results/volatility_breakout.png)
 
-- **Results:** All four lost money over 2010 to 2015, and the profit comes from 2016 onward. That is also the period used to develop and
-  choose them, and the `raschke_80_20` setting is the best of 108, so future results are likely to be weaker.
+- **Results:** All four lost money over 2010 to 2015, and the profit comes from 2016 onward. I developed and chose them on
+  2016 to 2024 (2016 to 2026 for `raschke_80_20`, whose setting is the best of 108), so future results are likely to be weaker.
 - **Data:** All four need 1-minute bars, including the overnight session for `raschke_80_20`. The synthetic data contains no edge, so results
   on it do not describe any of these strategies. Load your own NQ or MNQ data to evaluate them
   (see [Get your own data](#get-your-own-data)).
