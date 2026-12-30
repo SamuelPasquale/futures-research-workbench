@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Demo:** The portfolio page and its tear sheet now show the same figures. The page used daily results rounded to whole dollars.
+
 ## 0.4.0
 
 - **Tear sheets:** New design with the equity curve, drawdown, results by period and net by year on one dark page. The other tables and charts
