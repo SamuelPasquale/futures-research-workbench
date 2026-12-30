@@ -8,8 +8,8 @@ the browser on your own computer, and your data and strategies stay on that comp
 ## What you can do with it
 
 - **Backtest a strategy:** Load your own price data and strategy file, set the parameters and costs, and review the trades, equity curve,
-  drawdown and other metrics. Synthetic price data, three textbook
-  examples and four strategies based on published research are included, so it can be tried without either.
+  drawdown and other metrics. Synthetic price data, three textbook examples and four strategies based on published research are included,
+  so it can be tried without either.
 - **Validate the result:** Test the strategy for lookahead, keep a holdout period separate, and correct the statistics for the number of
   variations you have tried.
 - **Build a portfolio:** Combine backtests with trade lists from NinjaTrader or another program, set the size of each strategy, and compare
@@ -24,15 +24,8 @@ The same features are available as commands and as a Python package.
 
 **[Demo on synthetic data](https://samuelpasquale.github.io/demo/)** · [Writing a strategy](docs/writing-a-strategy.md) · [Rule sets](docs/rule-sets.md) · [Changelog](CHANGELOG.md)
 
-> **Status: 0.3.** All features described below are working and tested. Review the fill rules before relying on a result, and
+> **Status: 0.4.** All features described below are working and tested. Review the fill rules before relying on a result, and
 > compare it to a tool you already trust.
-
-Two research notes cover the main ideas, each with a script that reproduces its results:
-
-- [The best of 32 backtests on noise](https://samuelpasquale.github.io/notes/best-of-n/): the effect of testing many variations,
-  using this package.
-- [Where was the high?](https://samuelpasquale.github.io/notes/bar-extremes/): how the synthetic data generator calculates the high
-  and low of each bar.
 
 ## Install
 
@@ -68,8 +61,8 @@ fwb ui    # opens http://127.0.0.1:8765/ in your browser
 
 ![Tear sheet of an example strategy on synthetic data](docs/tearsheet_orb.png)
 
-This is part of the tear sheet of the opening range breakout example. The price data is random and has no edge, so the strategy loses money
-after costs, which is the expected result.
+This is the tear sheet of the opening range breakout example, saved with its **Save PNG** button. The price data is random and has no edge, so
+the strategy loses money after costs, which is the expected result.
 
 ## Command line tour
 
@@ -299,8 +292,9 @@ lookahead errors, but not all of them.
 
 #### Strategies based on published research
 
-These are my implementations of four strategies from trading books and papers, tested on NQ. They are included for research and are not
-part of the portfolio I run. The full rules are in [`shared.py`](src/futures_workbench/strategies/shared.py), and every setting can be changed.
+These are a few of the many strategies I have researched and tested. All four were profitable after costs in my own backtests on NQ,
+which start in 2016, but they did not meet the stricter requirements for my own portfolio, so I am sharing them here. Each one is my
+implementation of a strategy from a trading book or paper. The full rules are in [`shared.py`](src/futures_workbench/strategies/shared.py), and every setting can be changed.
 
 | Name | Market | Rules |
 |---|---|---|
@@ -432,14 +426,18 @@ strong standalone strategy may add little if it loses on the same days.
 Trade lists from other tools can be included as well. `load_trades` reads a NinjaTrader Strategy Analyzer export (Trades tab, right click,
 Export) or any CSV with an exit time and a profit column. These trades keep the fills from the original tool.
 
-Tear sheets are single HTML files with no outside scripts, fonts or data. They work offline, support light and dark mode, and can be
-printed or attached to an email. They can be opened from the browser UI, or written with `--tearsheet` and `--out` as shown above.
+Tear sheets are single HTML files with no outside scripts, fonts or data. They work offline and can be opened from
+the browser UI, or written with `--tearsheet` and `--out` as shown above. The **Save PNG** button saves the sheet as one image, for a chat or a
+document.
 
 | Tear sheet | Contents |
 |---|---|
-| All | Headline metrics, equity curve, drawdown, monthly and yearly results, rolling Sharpe ratio, distribution of daily P&L, results by weekday, and the largest drawdowns with their length |
-| Backtest | Adds the distribution of trades, results by entry hour, costs, exits, long and short trades, and the report card with the overfitting statistics |
-| Portfolio | Adds the equity curve, metrics and contribution of each strategy, and the correlations between them |
+| All | Equity curve, drawdown, a table of results by period, and net by year. **More detail** opens the monthly results, the largest drawdowns, the rolling Sharpe ratio, the distribution of daily results and the results by weekday |
+| Backtest | Adds the rules and settings, and under **More detail** the costs, exits, long and short trades, results by entry hour, and the report card with the overfitting statistics |
+| Portfolio | Adds the headline figures, the size, result and contribution of each strategy, the monthly results, and the correlations between the strategies |
+
+In Python, `render` and `render_portfolio` also accept `periods`, which sets the columns of the table and shades those parts of the equity
+curve, including a holdout. `tearsheet.render_summary` draws the same sheet from results calculated in another program.
 
 ![Tear sheet of a portfolio of sample results](docs/tearsheet_book.png)
 
@@ -578,4 +576,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 This is research software and not trading or investment advice. No strategy with an edge is included. Futures trading carries
 substantial risk of loss.
-Released under the MIT License with no warranty.
+Released under the MIT License with no warranty. The tear sheets use the Inter font, which has its own license
+([SIL Open Font License](src/futures_workbench/assets/INTER-LICENSE.txt)).

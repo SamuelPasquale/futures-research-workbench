@@ -55,7 +55,10 @@ def test_run_to_saved_result_to_portfolio_to_account(bench):
     # doubling the portfolio's size and simulating at 1 is the same as simulating at 2
     double = bench.simulate_account({"items": [{"key": key, "size": 2}], "rules": "example_50k_eod", "sizes": "1", "months": 6})["rows"][0]
     assert {**double, "size": 2.0} == book["rows"][1]
-    assert "sma SYNES" in bench.report({"items": items, "title": "<b>"})["html"] and "<b></h1>" not in bench.report({"items": items, "title": "<b>"})["html"]
+    assert "sma SYNES" in bench.report({"items": items, "title": "<b>"})["html"] and "<title><b>" not in bench.report({"items": items, "title": "<b>"})["html"]
+    assert "random trades" not in bench.report({"items": items})["html"]
+    bench.make_sample({"kind": "results"})
+    assert "Includes sample results" in bench.report({"items": items + [{"key": "Sample trend", "size": 1}]})["html"]
     sheet = bench.tearsheet({"key": "sma SYNES"})["html"]
     assert "Monthly net" in sheet and "Strategy sma_cross, trial" in sheet
     with pytest.raises(ValueError):

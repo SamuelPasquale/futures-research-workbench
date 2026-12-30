@@ -159,7 +159,9 @@ class Workbench:
     def report(self, req: dict) -> dict:
         with self._lock:
             frames, sizes = self.ws.book(req.get("items"), req.get("start"), req.get("end"))
-        return {"html": tearsheet.render_portfolio(portfolio.combine({k: d["net"] for k, d in frames.items()}, sizes), str(req.get("title") or "Portfolio")[:80])}
+            sample = any(r["kind"] == "sample" for r in self.ws.results() if r["key"] in frames)
+        return {"html": tearsheet.render_portfolio(portfolio.combine({k: d["net"] for k, d in frames.items()}, sizes), str(req.get("title") or "Portfolio")[:80],
+                                                   note="Includes sample results, which are random trades with a profit built in." if sample else "")}
 
     def tearsheet(self, req: dict) -> dict:
         """The tear sheet of one saved result, whichever program its trades came from."""
@@ -454,7 +456,7 @@ def build_demo(out_dir: str, start: str = "2022-01-03", end: str = "2023-12-29",
             if r["kind"] != "backtest":                      # a backtest already has its own, fuller tear sheet
                 sheets[r["key"]] = (_slug(f"result {r['key']}"), bench.tearsheet({"key": r["key"]})["html"])
             d = _days_json(bench.ws.daily(r["key"]))
-            daily[r["key"]] = {"dates": d["dates"], "net": [round(v) for v in d["net"]]}
+            daily[r["key"]] = {"dates": d["dates"], "net": d["net"]}
         info = bench.info()
         info.update({"mode": "demo", "ledger": "demo", "workspace": ""})
         demo = {"info": info, "runs": runs, "ledger": bench.ledger(), "accounts": accounts, "daily": daily, "sheets": {**backtests, **{k: v[0] for k, v in sheets.items()}},
