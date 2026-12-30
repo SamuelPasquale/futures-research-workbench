@@ -292,8 +292,8 @@ lookahead errors, but not all of them.
 
 #### Strategies based on published research
 
-These are a few of the many strategies I have researched and tested. All four were profitable after costs in my own backtests on NQ,
-which start in 2016, but they did not meet the stricter requirements for my own portfolio, so I am sharing them here. Each one is my
+These are a few of the many strategies I have researched and tested. All four were profitable after costs in my own backtests on NQ
+from 2010 to 2026, but they did not meet the stricter requirements for my own portfolio, so I am sharing them here. Each one is my
 implementation of a strategy from a trading book or paper. The full rules are in [`shared.py`](src/futures_workbench/strategies/shared.py), and every setting can be changed.
 
 | Name | Market | Rules |
@@ -303,6 +303,20 @@ implementation of a strategy from a trading book or paper. The full rules are in
 | `volatility_breakout` | NQ, MNQ | Enters on a move of half the prior day's range away from the open, and holds into the close |
 | `first_hour_trend_day` | NQ, MNQ | After a quiet day, joins a first hour that opens at one end of its range and closes at the other, and holds into the close |
 
+The results below are backtests of one NQ contract from January 2010 to September 2026, run on QuantConnect with CME futures data by AlgoSeek.
+They include $2.25 per side in fees and slippage of 1 tick on entries and timed exits and 2 ticks on stops.
+
+| Strategy | Trades | Net | Sharpe | Profit factor | Max drawdown | Tear sheet |
+|---|---|---|---|---|---|---|
+| `volatility_breakout` | 3,071 | $337,410 | 0.84 | 1.25 | $46,171 | [View](docs/results/volatility_breakout.png) |
+| `noise_area_momentum` | 3,890 | $226,630 | 0.69 | 1.20 | $37,404 | [View](docs/results/noise_area_momentum.png) |
+| `raschke_80_20` | 292 | $69,056 | 0.55 | 1.55 | $15,197 | [View](docs/results/raschke_80_20.png) |
+| `first_hour_trend_day` | 892 | $82,841 | 0.43 | 1.21 | $18,292 | [View](docs/results/first_hour_trend_day.png) |
+
+![Tear sheet of the volatility breakout, 2010 to 2026](docs/results/volatility_breakout.png)
+
+- **Results:** All four lost money over 2010 to 2015, and the profit comes from 2016 onward. That is also the period used to develop and
+  choose them, and the `raschke_80_20` setting is the best of 108, so future results are likely to be weaker.
 - **Data:** All four need 1-minute bars, including the overnight session for `raschke_80_20`. The synthetic data contains no edge, so results
   on it do not describe any of these strategies. Load your own NQ or MNQ data to evaluate them
   (see [Get your own data](#get-your-own-data)).
