@@ -30,7 +30,7 @@ import pandas as pd
 
 from .. import __version__, account, data, engine, portfolio, research, sample, strategies as _strategies, synth, tearsheet
 from ..workspace import Workspace, book_days, coerce_params, outline, strategy_params
-from ..strategies import examples
+from ..strategies import shared
 
 MAX_JSON, MAX_UPLOAD = 1_000_000, 2_000_000_000
 SIZES = "0.5,1,1.5,2,3"
@@ -435,7 +435,7 @@ def build_demo(out_dir: str, start: str = "2022-01-03", end: str = "2023-12-29",
             synth.write(synth.generate(symbol, start, end, seed), os.path.join(tmp, f"{symbol}_1m.csv.gz"))
         bench = Workbench(os.path.join(tmp, "workspace"), tmp, paths=paths)
         for dataset in bench.ws.datasets():
-            for name in examples.REGISTRY:
+            for name in shared.BUILT_IN:
                 out = bench.run({"data": dataset, "strategy": name, "check_causal": True})
                 symbol = dataset.split("_")[0]
                 sheet = f"{name}_{symbol}.html"

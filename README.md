@@ -8,7 +8,8 @@ the browser on your own computer, and your data and strategies stay on that comp
 ## What you can do with it
 
 - **Backtest a strategy:** Load your own price data and strategy file, set the parameters and costs, and review the trades, equity curve,
-  drawdown and other metrics. Three textbook strategies and synthetic price data are included, so that it can be tried without either.
+  drawdown and other metrics. Four strategies I am sharing, three textbook examples and synthetic price data are included, so that it can
+  be tried without either.
 - **Validate the result:** Test the strategy for lookahead, keep a holdout period separate, and correct the statistics for the number of
   variations you have tried.
 - **Build a portfolio:** Combine backtests with trade lists from NinjaTrader or another program, set the size of each strategy, and compare
@@ -266,7 +267,7 @@ print(strategies.check_causal(FadeTheOpen(), bars))        # [] = no lookahead f
 ```
 
 Each order is one row with a `bar` (the signal bar), a `side`, and optionally a `type` (market, stop, limit), `price`, `valid_bars`,
-`stop` / `target` (prices) or `stop_ticks` / `target_ticks`, `max_bars`, and `oco` for alternatives.
+`stop` / `target` (prices) or `stop_ticks` / `target_ticks`, `max_bars`, `exit_bar` for an exit signal, and `oco` for alternatives.
 
 #### The lookahead test
 
@@ -274,6 +275,27 @@ Each order is one row with a `bar` (the signal bar), a `side`, and optionally a 
 changes or disappears was using data that was not available at the time. The test suite includes two strategies with deliberate
 lookahead, one that reads the day's close and one that uses a centered moving average, and both are detected. The test catches most
 lookahead errors but does not rule them out entirely.
+
+#### Strategies I am sharing
+
+I tested these four strategies on NQ, and decided not to trade them because they did not meet my criteria for live use. The full
+rules are in [`shared.py`](src/futures_workbench/strategies/shared.py), and every setting can be changed.
+
+| Name | Market | Rules |
+|---|---|---|
+| `raschke_80_20` | NQ, MNQ | After a wide day that opens at one end of its range and closes at the other, fades a failed break of that day's low or high the next morning |
+| `noise_area_momentum` | NQ, MNQ | Every 30 minutes, joins a move from the open that is larger than normal for that time of day, and leaves when price returns |
+| `volatility_breakout` | NQ, MNQ | Enters on a move of half the prior day's range away from the open, and holds into the close |
+| `first_hour_trend_day` | NQ, MNQ | After a quiet day, joins a first hour that opens at one end of its range and closes at the other, and holds into the close |
+
+- **Data:** All four need 1-minute bars, including the overnight session for `raschke_80_20`. The synthetic data contains no edge, so results
+  on it do not describe any of these strategies. Load your own NQ or MNQ data in order to evaluate them.
+- **Sources:** `raschke_80_20` is my variant of the 80-20 setup in *Street Smarts* by Linda Raschke and Laurence Connors (1995).
+  `noise_area_momentum` implements *Beat the Market* by Carlo Zarattini, Andrew Aziz and Andrea Barbon (2024) with one contract per trade.
+  `volatility_breakout` is my variant of the breakout in *Long-Term Secrets to Short-Term Trading* by Larry Williams.
+  `first_hour_trend_day` is my set of rules for the trend day described by Linda Raschke.
+- **Limits:** All four skip US holidays and early closes using calendar rules, which do not include Good Friday or unscheduled closures.
+  They are shared for research and are not trading advice.
 
 #### Example strategies
 

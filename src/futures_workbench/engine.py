@@ -18,6 +18,8 @@ Fill rules (all prices are the traded prices of the bars given; ET = US Eastern)
     first bar counts normally.
   * Forced exits: `max_bars` after entry, at `flat_time` (default 16:55 ET, and at the latest at the next session's
     first bar), and before a contract change (at the last close of the old contract). Each pays market slippage.
+  * Signal exit: an order may name an `exit_bar`, the bar whose close says to leave; the trade closes at the next open with
+    market slippage, and an entry that has not filled by that bar is cancelled.
   * One position at a time: while an earlier order is working or its trade is open, later orders are skipped. Orders
     sharing an `oco` id are alternatives: the first to fill wins and the rest are cancelled.
   * A trade still open at the end of the data is dropped and reported, not marked to market.
@@ -31,9 +33,9 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
-ORDER_COLUMNS = ["bar", "side", "qty", "type", "price", "valid_bars", "stop", "target", "stop_ticks", "target_ticks", "max_bars", "oco", "tag"]
+ORDER_COLUMNS = ["bar", "side", "qty", "type", "price", "valid_bars", "stop", "target", "stop_ticks", "target_ticks", "max_bars", "exit_bar", "oco", "tag"]
 _DEFAULTS = {"qty": 1, "type": "market", "price": np.nan, "valid_bars": 1, "stop": np.nan, "target": np.nan,
-             "stop_ticks": np.nan, "target_ticks": np.nan, "max_bars": 0, "oco": -1, "tag": ""}
+             "stop_ticks": np.nan, "target_ticks": np.nan, "max_bars": 0, "exit_bar": -1, "oco": -1, "tag": ""}
 
 
 @dataclass(frozen=True)
@@ -72,6 +74,7 @@ def make_orders(rows) -> pd.DataFrame:
     stop, target            absolute prices, or
     stop_ticks, target_ticks   distances from the entry price in ticks
     max_bars    forced exit this many bars after entry (0 = none)
+    exit_bar    position of the bar whose close signals the exit, filled at the next open (-1 = none)
     oco         orders with the same id >= 0 are alternatives; tag: free text carried to the trade
     """
     df = pd.DataFrame(rows) if not isinstance(rows, pd.DataFrame) else rows.copy()
@@ -96,7 +99,9 @@ def make_orders(rows) -> pd.DataFrame:
         raise ValueError("stop and limit orders need a price")
     if (df["qty"] < 1).any() or (df["valid_bars"] < 1).any():
         raise ValueError("qty and valid_bars must be at least 1")
-    df = df.astype({"bar": "int64", "side": "int64", "qty": "int64", "valid_bars": "int64", "max_bars": "int64", "oco": "int64"})
+    if ((df["exit_bar"] >= 0) & (df["exit_bar"] <= df["bar"])).any():
+        raise ValueError("exit_bar must come after the signal bar")
+    df = df.astype({"bar": "int64", "side": "int64", "qty": "int64", "valid_bars": "int64", "max_bars": "int64", "exit_bar": "int64", "oco": "int64"})
     return df[ORDER_COLUMNS].sort_values("bar", kind="stable").reset_index(drop=True)
 
 
@@ -172,7 +177,7 @@ def simulate(bars: pd.DataFrame, orders: pd.DataFrame, instrument: Instrument, c
             return -1, np.nan, 0.0, a, "after_flat_time"
         if od.type == "market":
             return a, o[a], costs.market_slip_ticks, a, ""
-        last = min(a + int(od.valid_bars) - 1, int(flat_at[a]) - 1, int(next_contract[a]) - 1, n - 1)
+        last = min(a + int(od.valid_bars) - 1, int(flat_at[a]) - 1, int(next_contract[a]) - 1, n - 1, int(od.exit_bar) if od.exit_bar >= 0 else n - 1)
         hi, lo, op = h[a:last + 1], l[a:last + 1], o[a:last + 1]
         if od.type == "stop":
             hit = hi >= od.price if od.side > 0 else lo <= od.price
@@ -211,7 +216,8 @@ def simulate(bars: pd.DataFrame, orders: pd.DataFrame, instrument: Instrument, c
         stop = od.stop if not np.isnan(od.stop) else (raw - side * od.stop_ticks * tick if not np.isnan(od.stop_ticks) else np.nan)
         target = od.target if not np.isnan(od.target) else (raw + side * od.target_ticks * tick if not np.isnan(od.target_ticks) else np.nan)
         bounds = {"time": ei + int(od.max_bars) if od.max_bars > 0 else n + 1, "flat": int(flat_at[ei]) if flat_at[ei] > ei else int(next_session[ei]),
-                  "roll": int(next_contract[ei]) if next_contract[ei] < n else n + 1}
+                  "roll": int(next_contract[ei]) if next_contract[ei] < n else n + 1,
+                  "signal": int(od.exit_bar) + 1 if od.exit_bar >= 0 else n + 1}
         why = min(bounds, key=bounds.get)
         end = min(bounds[why], n)
         hi, lo, op = h[ei:end], l[ei:end], o[ei:end]

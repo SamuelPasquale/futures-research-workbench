@@ -7,7 +7,7 @@ import os
 import sys
 
 from . import __version__, account, data, engine, portfolio, research, strategies, synth, tearsheet
-from .strategies import examples
+from .strategies import shared
 
 
 def _synth(args) -> int:
@@ -66,7 +66,7 @@ def _value(text: str):
 def _backtest(args) -> int:
     bars = data.load(args.data)
     params = dict(p.split("=", 1) for p in args.param)
-    strat = examples.REGISTRY[args.strategy](**{k: _value(v) for k, v in params.items()})
+    strat = shared.BUILT_IN[args.strategy](**{k: _value(v) for k, v in params.items()})
     costs = engine.CostModel(args.commission, args.slip, args.stop_slip if args.stop_slip is not None else args.slip)
     instrument = engine.Instrument(str(bars["symbol"].iat[0]), args.tick, args.point_value) if args.tick and args.point_value else None
     result = strategies.run(strat, bars, instrument, costs, None if args.flat_time == "none" else args.flat_time)
@@ -108,7 +108,7 @@ def _sweep(args) -> int:
         grid[name] = [_value(v) for v in values.split(",")]
     costs = engine.CostModel(args.commission, args.slip, args.slip)
     study = research.Study(args.ledger, args.holdout_start, costs)
-    factory = examples.REGISTRY[args.strategy]
+    factory = shared.BUILT_IN[args.strategy]
     sweep = study.sweep(factory, grid, bars)
     table = sweep.table.drop(columns=["ledger_seq"]).sort_values("sharpe", ascending=False)
     print(table.to_string(index=False, float_format=lambda v: f"{v:,.2f}"))
@@ -223,7 +223,7 @@ def main(argv=None) -> int:
     i.set_defaults(func=_import)
     b = sub.add_parser("backtest", help="run one of the example strategies on a bar table")
     b.add_argument("--data", required=True)
-    b.add_argument("--strategy", required=True, choices=sorted(examples.REGISTRY))
+    b.add_argument("--strategy", required=True, choices=sorted(shared.BUILT_IN))
     b.add_argument("--param", action="append", default=[], metavar="NAME=VALUE", help="strategy parameter, repeatable")
     b.add_argument("--commission", type=float, default=2.0, help="per contract per side (default 2.0)")
     b.add_argument("--slip", type=float, default=1.0, help="ticks of slippage on market and stop-entry fills (default 1)")
@@ -237,7 +237,7 @@ def main(argv=None) -> int:
     b.set_defaults(func=_backtest)
     w = sub.add_parser("sweep", help="run a parameter grid; every variant is recorded and the best one is judged against all of them")
     w.add_argument("--data", required=True)
-    w.add_argument("--strategy", required=True, choices=sorted(examples.REGISTRY))
+    w.add_argument("--strategy", required=True, choices=sorted(shared.BUILT_IN))
     w.add_argument("--grid", action="append", required=True, metavar="NAME=V1,V2,...", help="values to try for one parameter, repeatable")
     w.add_argument("--ledger", required=True, help="trial ledger file (created if missing, appended to otherwise)")
     w.add_argument("--holdout-start", help="first date of the sealed holdout; the sweep sees only earlier sessions")
