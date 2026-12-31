@@ -177,8 +177,10 @@ class _Sheet:
 
     def heading(self, text):
         size = 19 if self.narrow else 23
-        self.text(self.margin, self.y + size, text, size, TEXT, bold=True)
-        self.y += size + 20
+        for line in _wrap(text, size, self.right - self.margin, bold=True):
+            self.text(self.margin, self.y + size, line, size, TEXT, bold=True)
+            self.y += size * 1.25
+        self.y += 20 - size * 0.25
 
     def _axis(self, top, height, lo, hi, ticks, fmt=lambda v: f"{v:,.0f}"):
         """Horizontal grid lines with their values."""
@@ -444,7 +446,8 @@ def _draw(s: dict, narrow: bool, days, equity, drawdown) -> str:
     if s.get("star_note"):
         p.paragraph("* " + s["star_note"], note)
     p.y += 26
-    p.text(p.margin, p.y, f"{s.get('source') or 'Futures Research Workbench'}, {s.get('date') or dt.date.today().isoformat()}. This is a backtest and not a forecast.", 13 if narrow else 17, SUB)
+    p.y -= 13 if narrow else 17
+    p.paragraph(f"{s.get('source') or 'Futures Research Workbench'}, {s.get('date') or dt.date.today().isoformat()}. This is a backtest and not a forecast.", 13 if narrow else 17)
     p.y += 40
     return p.done(f"Tear sheet of {s['title']}")
 
