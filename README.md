@@ -19,10 +19,13 @@ I designed the software to run on a personal computer, where all data and strate
 - **Prop firm account simulation:** A strategy or portfolio is simulated under the rules of an account many times. The results include the chance
   of passing the evaluation, the chance of receiving a payout, the time that both take, and the amount remaining after fees. The published
   rules of 29 accounts from six firms are included, and others can be entered.
+- **Several accounts:** A plan can add copied accounts over time. The application estimates how much of the trader's own money is needed, how much
+  each payout adds to a reserve for fees, and whether another account is worth its cost.
 - **Portfolio search:** For a selected account, the application searches for the strategies and sizes with the highest average amount
   remaining after fees, within limits on the chance of losing money and the time to the first payout. Part of the history is excluded from the search and
   used to check the result.
-- **Live results:** The trades that were actually made can be compared to the range expected from the backtest.
+- **Live results:** The trades that were actually made can be compared to the range expected from the backtest. The page also shows how close the
+  account is to its target and to its loss limit.
 - **Performance reports:** Any strategy, trade list or portfolio can be saved as a tear sheet, a single HTML file that opens without the software.
 
 The same features are available as commands and as a Python package.
@@ -541,12 +544,16 @@ fwb ui    # opens http://127.0.0.1:8765/
 - **Backtest:** Runs a strategy with your settings and costs, tests it for lookahead, and saves the result. **Test variations** runs up to 60
   versions at once and shows whether the best one is likely to be luck.
 - **Portfolio:** Set the size of each strategy, and the equity curve, monthly results, correlations and contributions update immediately.
-  The page can also search for a portfolio that suits an account, and compare up to three portfolios side by side.
+  The page can also search for a portfolio that suits an account, and compare up to four portfolios side by side. Portfolios can be
+  compared to holding the market, have notes, and can be exported to a file.
 - **Prop accounts:** Runs the portfolio or a single result through the rules of an account, compares evaluation and funded sizes, and follows one
-  account day by day through your own history.
-- **Live results:** Compares the trades you made with the range that the backtest makes likely, and shows them on a calendar.
+  account day by day through your own history. **Several accounts over time** tests a plan that adds copied accounts from the payouts.
+- **Live results:** Compares the trades you made with the range that the backtest makes likely, checks them against the rules of an account, and
+  lists them by day and by strategy.
 - **Library:** Loads price data (CSV, NinjaTrader, Databento) and trade lists. Each file is checked before it is added. The page
   also lists every backtest that was run, because the number of attempts is part of judging a result.
+
+- **Pages of your own:** A folder in the workspace can add a page to the menu. [Pages of your own](docs/your-own-pages.md) explains the format.
 
 ![Portfolios found for one account, with sample results](docs/ui_find.png)
 

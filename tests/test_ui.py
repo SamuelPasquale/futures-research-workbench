@@ -219,3 +219,33 @@ def test_demo_is_static_synthetic_and_self_contained(tmp_path):
 
 def test_demo_payload_cannot_close_the_script_tag():
     assert "</script><b>" not in ui.page({"note": "</script><b>"})
+
+
+def test_trades_paths_position_and_own_pages(bench):
+    out = bench.run({"data": "SYNES_1m.csv.gz", "strategy": "orb"})
+    key = bench.save_run({"trial": out["trial"], "name": "orb paths"})["key"]
+    rows = bench.trades({"key": key})["trades"]
+    assert len(rows) == out["metrics"]["trades"] and sum(r["net"] for r in rows) == pytest.approx(out["metrics"]["net"], abs=1)
+    path = bench.day_paths({"key": key})
+    assert path["days"] and all(len(v) == 5 for v in path["days"].values())
+    assert bench.position({"items": [{"key": key, "size": 2}]})["most"] == pytest.approx(2.0)
+    page = bench.ws.path("pages", "mine")
+    import os
+    os.makedirs(page)
+    with open(os.path.join(page, "index.html"), "w") as f:
+        f.write("<title>Mine</title>")
+    with open(os.path.join(page, "page.py"), "w") as f:
+        f.write("def answer(ws, call, args):\n    return call + str(args.get('n'))\n")
+    assert bench.info()["pages"] == [{"id": "mine", "title": "Mine"}] and bench.page_call({"page": "mine", "call": "a", "args": {"n": 1}}) == {"answer": "a1"}
+    server = ui.make_server(bench, 0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        opener, base = urllib.request.build_opener(urllib.request.ProxyHandler({})), f"http://127.0.0.1:{server.server_address[1]}"
+        with opener.open(base + "/pages/mine/index.html") as r:
+            assert b"Mine" in r.read() and r.headers["X-Frame-Options"] == "SAMEORIGIN"
+        for bad in ("/pages/mine/page.py", "/pages/../index.html", "/pages/mine/..%2Fpage.py"):
+            with pytest.raises(urllib.error.HTTPError):
+                opener.open(base + bad)
+    finally:
+        server.shutdown()
+        server.server_close()

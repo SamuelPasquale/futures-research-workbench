@@ -20,6 +20,7 @@ import inspect
 import itertools
 import json
 import math
+import mimetypes
 import os
 import secrets
 import shutil
@@ -71,7 +72,7 @@ class Workbench:
             return {"version": __version__, "mode": "local", "workspace": self.ws.root, "datasets": list(self.ws.datasets()), "own_datasets": sorted(own),
                     "strategies": info, "strategy_files": files, "results": self.ws.results(), "portfolios": self.ws.portfolios(),
                     "rules": {k: dataclasses.asdict(r) for k, r in self.ws.rules().items()}, "included_rules": list(firms.RULES),
-                    "notes": self.ws.notes(), "statuses": STATUSES,
+                    "notes": self.ws.notes(), "statuses": STATUSES, "pages": self.ws.pages(),
                     "instruments": {k: [i.tick, i.point_value] for k, i in engine.INSTRUMENTS.items()},
                     "defaults": {"commission": 2.0, "slip": 1.0, "sizes": SIZES, "months": 12},
                     "holdout_start": self.holdout_start, "ledger": os.path.basename(self.ledger_path)}
@@ -88,6 +89,23 @@ class Workbench:
 
     def daily(self, req: dict) -> dict:
         return _days_json(self.ws.daily(str(req.get("key", ""))))
+
+    def day_paths(self, req: dict) -> dict:
+        return self.ws.day_paths(str(req.get("key", ""))) or {"minutes": 1, "days": {}}
+
+    def trades(self, req: dict) -> dict:
+        return {"trades": self.ws.trades(str(req.get("key", "")))}
+
+    def position(self, req: dict) -> dict:
+        with self._lock:
+            return self.ws.largest_position(req.get("items"))
+
+    def benchmark(self, req: dict) -> dict:
+        with self._lock:
+            return {"key": self.ws.add_benchmark(str(req.get("data", "")))}
+
+    def page_call(self, req: dict) -> dict:
+        return {"answer": self.ws.page_call(str(req.get("page", "")), str(req.get("call", "")), dict(req.get("args") or {}))}
 
     # backtests
     def _load(self, name: str):
@@ -136,12 +154,13 @@ class Workbench:
         """Keeps a recent run as a result, so it can join a portfolio."""
         with self._lock:
             result, out = self._trial(req.get("trial", 0))
+            paths = account.day_paths(result, research.Study(self.ledger_path, self.holdout_start, result.costs).research_bars(self._load(out["data"])))
             if not out["metrics"]["trades"]:
                 raise ValueError("this run has no trades")
             c = result.costs
             meta = {"kind": "backtest", "strategy": out["strategy"], "params": out["params"], "data": out["data"], "trial": out["trial"], "trades": out["metrics"]["trades"],
                     "costs": f"{c.commission_per_side:g} per side, {c.market_slip_ticks:g} tick(s) slippage", "intraday": True, "lookahead_failed": bool(out["lookahead"])}
-            return {"key": self.ws.add_result(req.get("name") or f"{out['strategy']} {out['trial']}", account.daily_extremes(result), meta, trades=result.trades)}
+            return {"key": self.ws.add_result(req.get("name") or f"{out['strategy']} {out['trial']}", account.daily_extremes(result), meta, trades=result.trades, paths=paths)}
 
     def vary(self, req: dict) -> dict:
         """Every combination of a few values of one or two settings. Each one is a trial in the ledger, and the best is
@@ -243,10 +262,14 @@ class Workbench:
         if not sizes or len(sizes) > 12 or not all(math.isfinite(s) and 0 < s <= 1000 for s in sizes) or not 1 <= months <= 60:
             raise ValueError("give 1 to 12 sizes above 0, and 1 to 60 months")
         with self._lock:
-            days = account.daily_extremes(self._trial(req["trial"])[0]) if req.get("trial") else book_days(*self.ws.book(req.get("items"), req.get("start"), req.get("end")))
+            days = account.daily_extremes(self._trial(req["trial"])[0]) if req.get("trial") else self._book_days(req)
         table = account.size_sweep(days, rules, sorted(set(sizes)), months=months, paths=self.paths)
         return {"rules": rules.name, "as_of": rules.as_of, "source": rules.source, "months": months, "paths": self.paths, "days": len(days),
                 "rows": json.loads(table.to_json(orient="records"))}
+
+    def _book_days(self, req: dict) -> pd.DataFrame:
+        frames, sizes = self.ws.book(req.get("items"), req.get("start"), req.get("end"))
+        return book_days(frames, sizes, {k: self.ws.day_paths(k) for k in frames})
 
     def report(self, req: dict) -> dict:
         with self._lock:
@@ -266,7 +289,7 @@ class Workbench:
 
     def save_portfolio(self, req: dict) -> dict:
         with self._lock:
-            self.ws.save_portfolio(req.get("name", ""), req.get("items"))
+            self.ws.save_portfolio(req.get("name", ""), req.get("items"), req.get("note", ""))
         return {"ok": True}
 
     def delete_portfolio(self, req: dict) -> dict:
@@ -426,10 +449,10 @@ class Workbench:
 
 # ------------------------------------------------------------------------------------------------------- server
 def _handler(bench: Workbench):
-    gets = {"/api/info": lambda q: bench.info(), "/api/ledger": lambda q: bench.ledger(), "/api/daily": bench.daily, "/api/strategy": bench.strategy_source}
+    gets = {"/api/info": lambda q: bench.info(), "/api/ledger": lambda q: bench.ledger(), "/api/daily": bench.daily, "/api/path": bench.day_paths, "/api/trades": bench.trades, "/api/strategy": bench.strategy_source}
     posts = {"/api/run": bench.run, "/api/vary": bench.vary, "/api/strategy/build": bench.build_strategy, "/api/strategy/write": bench.write_strategy,
              "/api/note": bench.save_note, "/api/rules": bench.save_rules, "/api/save_run": bench.save_run, "/api/account": bench.simulate_account, "/api/report": bench.report, "/api/tearsheet": bench.tearsheet, "/api/preview": bench.preview,
-             "/api/add": bench.add, "/api/remove": bench.remove, "/api/sample": bench.make_sample,
+             "/api/add": bench.add, "/api/remove": bench.remove, "/api/sample": bench.make_sample, "/api/position": bench.position, "/api/benchmark": bench.benchmark, "/api/page": bench.page_call,
              "/api/portfolio/save": bench.save_portfolio, "/api/portfolio/delete": bench.delete_portfolio}
 
     class Handler(BaseHTTPRequestHandler):
@@ -441,7 +464,7 @@ def _handler(bench: Workbench):
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("X-Frame-Options", "SAMEORIGIN")
             self.end_headers()
             self.wfile.write(body)
 
@@ -473,6 +496,13 @@ def _handler(bench: Workbench):
                 return self._send(204, b"", "image/x-icon")
             if url.path in gets:
                 return self._answer(gets[url.path], {k: v[0] for k, v in parse_qs(url.query).items()})
+            part = url.path.split("/")
+            if len(part) == 4 and part[1] == "pages":           # /pages/<name>/<file>, from the workspace
+                try:
+                    with open(bench.ws.page_file(part[2], part[3] or "index.html"), "rb") as f:
+                        return self._send(200, f.read(), (mimetypes.guess_type(part[3] or "index.html")[0] or "text/plain") + "; charset=utf-8")
+                except ValueError:
+                    pass
             self._json(404, {"error": "not found"})
 
         def do_POST(self):

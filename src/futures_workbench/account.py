@@ -18,7 +18,8 @@ What is modelled
               waiting-period requirements, a share of the profit and a cap per payout, a limit on the number of payouts, a
               loss limit that moves after a payout, and a profit split.
   business:   over a fixed horizon, a failed evaluation is bought again (or reset, when the firm sells resets) and a
-              funded account that is lost or has made its last payout starts over.
+              funded account that is lost or has made its last payout starts over. plan() starts with one account and buys
+              copies of it from the payouts, within a limit on your own money.
 
 What is not modelled: rules about news, position size, holding times, scaling plans, taxes, and anything a firm decides
 case by case. Resampling whole days keeps each day's shape but assumes the future is drawn from the same distribution
@@ -27,6 +28,7 @@ as the history, which is the generous assumption.
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import asdict, dataclass, fields
 
 import numpy as np
@@ -159,6 +161,73 @@ def _days(daily) -> np.ndarray:
     return np.column_stack([net, np.minimum(net, 0.0), np.maximum(net, 0.0)])
 
 
+def day_paths(result: engine.Result, bars: pd.DataFrame, minutes: int = 5) -> dict:
+    """The open profit of each trading day through the day, so that several strategies can be added up minute by minute.
+    {"minutes": n, "days": {session: [first bucket, before, after, close, [changes]]}}. Buckets count from 18:00 in New York. The
+    value of a bucket is the lowest profit of the day so far inside it, in whole dollars and with the costs of open trades taken off."""
+    t, out = result.trades, {}
+    if not len(t):
+        return {"minutes": minutes, "days": out}
+    ts = bars["ts"].dt.tz_convert("America/New_York")
+    bucket = ((((ts.dt.hour * 60 + ts.dt.minute) - 1080) % 1440) // minutes).to_numpy()
+    low, high, session, pv = bars["low"].to_numpy(float), bars["high"].to_numpy(float), bars["session"].to_numpy(), result.instrument.point_value
+    for day, trades in t.groupby("exit_session", sort=True):
+        done, marks = 0.0, {}
+        for x in trades.sort_values("exit_ts", kind="stable").itertuples():
+            a, b, costs = int(x.entry_bar), int(x.exit_bar), x.slippage + x.commission
+            worst = (low[a:b + 1] - x.entry_raw if x.side > 0 else x.entry_raw - high[a:b + 1]) * x.qty * pv
+            worst = np.maximum(np.minimum(worst, 0.0) if a == b else worst, -x.mae) - costs
+            worst[-1] = min(worst[-1], x.net)
+            for i in range(a, b + 1):
+                if session[i] == day:
+                    k = int(bucket[i])
+                    marks[k] = min(marks.get(k, np.inf), done + worst[i - a])
+            done += x.net
+            marks.setdefault(int(bucket[b]), done)
+        first, values, last = min(marks), [], 0.0
+        for k in range(first, max(marks) + 1):
+            last = marks.get(k, _after(trades, bucket, k))
+            values.append(int(np.floor(last)))
+        out[str(day)] = [first, 0, int(np.floor(done)), int(np.floor(done)), [int(v) for v in np.diff([0] + values)]]
+    return {"minutes": minutes, "days": out}
+
+
+def _after(trades: pd.DataFrame, bucket: np.ndarray, k: int) -> float:
+    """Profit of the trades that were closed before bucket k."""
+    return float(trades["net"][bucket[trades["exit_bar"].to_numpy(int)] < k].sum())
+
+
+def combined_low(parts: list, sessions) -> np.ndarray:
+    """The lowest point of each day for several strategies held together. parts: (size, daily frame, day_paths or None). A strategy
+    without minute values counts at its own worst point for the whole day, which is the cautious reading."""
+    out = []
+    for day in sessions:
+        base, start, end, curves = 0.0, 0.0, 0.0, []
+        for size, daily, paths in parts:
+            row = paths["days"].get(str(day)) if paths else None
+            if row is None:
+                base += size * float(daily["low"].get(day, 0.0))
+                continue
+            start += size * row[1]
+            end += size * row[3]
+            if row[4]:
+                curves.append((size, row[0] * paths["minutes"], paths["minutes"], row[1], row[2], np.cumsum(row[4])))
+            else:
+                base += size * min(0.0, row[1], row[3])
+        lowest = min(0.0, start, end)
+        if curves:
+            a, b = min(c[1] for c in curves), max(c[1] + c[2] * len(c[5]) for c in curves)
+            total = np.zeros(b - a)
+            for size, at, n, before, after, values in curves:
+                line = np.full(b - a, float(after))
+                line[:at - a] = before
+                line[at - a:at - a + n * len(values)] = np.repeat(values, n)
+                total += size * line
+            lowest = min(lowest, float(total.min()))
+        out.append(base + lowest)
+    return np.array(out)
+
+
 class _Stage:
     """One account under one set of loss rules, fed one day at a time."""
     __slots__ = ("size", "bal", "peak", "floor", "kind", "max_dd", "lock", "dll", "dll_fails")
@@ -229,23 +298,25 @@ def evaluate(days: np.ndarray, rules: RuleSet, again: bool = False) -> dict:
     return {"outcome": "unfinished", "days": len(days), "fees": fees, "profit": st.bal - rules.account_size}
 
 
-def _payout(rules: RuleSet, profit: float, cycle: float, best: float, wins: int, since: int, done: int) -> float:
-    """The most that can be withdrawn today, or 0 when a payout is not allowed yet."""
+def _payout(rules: RuleSet, profit: float, cycle: float, best: float, wins: int, since: int, done: int, full: bool = False) -> float:
+    """The most that can be withdrawn today, or 0 when a payout is not allowed yet. full: wait until the firm's largest payout is reached."""
     if (profit < rules.payout_min_profit or cycle < rules.payout_min_cycle_profit or wins < rules.payout_min_winning_days or since < rules.payout_interval_days
             or (rules.payout_consistency is not None and best > rules.payout_consistency * cycle)):
         return 0.0
     amount = min(profit - rules.payout_buffer, profit * rules.payout_share)
     cap = rules.payout_caps[min(done, len(rules.payout_caps) - 1)] if rules.payout_caps else rules.payout_cap
     if cap is not None:
+        if full and amount < cap:
+            return 0.0
         amount = min(amount, cap)
     if rules.payout_cycle_multiple is not None:
         amount = min(amount, rules.payout_cycle_multiple * cycle)
     return amount if amount > 0 and amount >= rules.payout_min_amount else 0.0
 
 
-def funded(days: np.ndarray, rules: RuleSet) -> dict:
+def funded(days: np.ndarray, rules: RuleSet, full_payouts: bool = False) -> dict:
     """A funded account on a sequence of days, until it is lost, has made its last payout, or the days run out. Payouts
-    are taken as soon as allowed."""
+    are taken as soon as allowed, or with full_payouts as soon as the firm's largest payout can be taken."""
     st = _Stage(rules.account_size, rules.funded_drawdown_type or rules.drawdown_type, rules.funded_max_drawdown or rules.max_drawdown,
                 rules.funded_drawdown_lock if rules.funded_drawdown_lock is not None else rules.drawdown_lock,
                 rules.funded_daily_loss_limit if rules.funded_daily_loss_limit is not None else rules.daily_loss_limit, rules.daily_loss_fails)
@@ -259,7 +330,7 @@ def funded(days: np.ndarray, rules: RuleSet) -> dict:
         since += 1
         wins += got >= rules.winning_day_amount and got > 0
         best = max(best, got)
-        amount = _payout(rules, st.bal - rules.account_size, st.bal - base, best, wins, since, payouts)
+        amount = _payout(rules, st.bal - rules.account_size, st.bal - base, best, wins, since, payouts, full_payouts)
         limit = st.floor if rules.payout_moves_limit is None else max(st.floor, rules.account_size + rules.payout_moves_limit)
         if amount and st.bal - amount > limit:
             st.bal -= amount
@@ -280,28 +351,44 @@ def _resample(days: np.ndarray, n: int, block: int, rng: np.random.Generator) ->
     return days[idx]
 
 
+def _prepare(daily, size: float, own_stop: float | None = None, haircut: float = 0.0) -> np.ndarray:
+    """Days at one size. haircut takes a share of the average daily profit off every day, for a future that is worse than the
+    history. own_stop is a daily loss at which trading stops, set by the trader and not by the firm."""
+    days = _days(daily)
+    days = (days - haircut * days[:, 0].mean()) if haircut and days[:, 0].mean() > 0 else days
+    days = days * size
+    if own_stop is not None:
+        hit = days[:, 1] <= -own_stop
+        days[hit, 0] = days[hit, 1] = -own_stop
+    return np.column_stack([days[:, 0], np.minimum(days[:, 1], 0.0), np.maximum(days[:, 2], 0.0)])
+
+
 def simulate(daily, rules: RuleSet, size: float = 1.0, months: int = 12, paths: int = 1000, block: int = 5, seed: int = 0,
-             funded_size: float | None = None) -> dict:
+             funded_size: float | None = None, full_payouts: bool = False, stop_after_last: bool = False, own_stop: float | None = None,
+             haircut: float = 0.0, own_limit: float = 1000.0) -> dict:
     """Runs `paths` resampled futures of `months` (21 trading days each) through the whole business: buy an evaluation,
     buy another after a failure, trade the funded account after a pass, take payouts, start over when it is lost.
 
     daily: a Series of daily P&L, or the frame from daily_extremes(result) so intraday limits see intraday swings.
     size:  multiplier applied to the P&L (contracts per signal).
-    funded_size: a different multiplier once the account is funded (None = size)."""
+    funded_size: a different multiplier once the account is funded (None = size).
+    full_payouts: wait for the firm's largest payout. stop_after_last: do not start over after the last payout.
+    own_stop, haircut: see _prepare.
+    own_limit: p_own_over is the chance that the fees paid before payouts cover them come to more than this."""
     if rules.eval_fee is None:
         raise ValueError(f"enter the evaluation price of {rules.name} (eval_fee) first: {rules.fee_note}")
-    history = _days(daily)
-    days, share = history * size, (size if funded_size is None else funded_size) / size
-    if len(days) < 20:
+    ev, fu = _prepare(daily, size, own_stop, haircut), _prepare(daily, size if funded_size is None else funded_size, own_stop, haircut)
+    if len(ev) < 20:
         raise ValueError("need at least 20 days of history")
     horizon, rng = months * 21, np.random.default_rng(seed)
-    cash, first_pay, attempts, passes, pass_days, funded_lost, funded_n, payouts, fees_all = [], [], 0, 0, [], 0, 0, [], []
+    cash, first_pay, attempts, passes, pass_days, funded_lost, funded_n, payouts, fees_all, own_all = [], [], 0, 0, [], 0, 0, [], [], []
     for _ in range(paths):
-        path = _resample(days, horizon, block, rng)
-        t, money, fees, first, n_pay, again = 0, 0.0, 0.0, None, 0, False
+        idx = _resample(np.arange(len(ev)), horizon, block, rng)
+        t, money, fees, first, n_pay, again, own = 0, 0.0, 0.0, None, 0, False, 0.0
         while t < horizon:
-            e = evaluate(path[t:], rules, again)
+            e = evaluate(ev[idx[t:]], rules, again)
             fees += e["fees"]
+            own = max(own, fees - money)
             if e["outcome"] == "unfinished":
                 break
             attempts += 1
@@ -311,7 +398,7 @@ def simulate(daily, rules: RuleSet, size: float = 1.0, months: int = 12, paths: 
                 continue
             passes += 1
             pass_days.append(e["days"])
-            f = funded(path[t:] * share, rules)
+            f = funded(fu[idx[t:]], rules, full_payouts)
             funded_n += 1
             funded_lost += f["lost"]
             money += f["paid"]
@@ -319,11 +406,14 @@ def simulate(daily, rules: RuleSet, size: float = 1.0, months: int = 12, paths: 
             if first is None and f["first_payout_day"] is not None:
                 first = t + f["first_payout_day"]
             t += f["days"]
+            if f["finished"] and stop_after_last:
+                break
         cash.append(money - fees)
+        own_all.append(own)
         fees_all.append(fees)
         payouts.append(n_pay)
         first_pay.append(first)
-    cash, got = np.array(cash), [d for d in first_pay if d is not None]
+    cash, own_all, got = np.array(cash), np.array(own_all), [d for d in first_pay if d is not None]
     return {
         "rules": rules.name, "size": size, "funded_size": size if funded_size is None else funded_size, "months": months, "paths": paths,
         "pass_rate": passes / attempts if attempts else 0.0, "median_days_to_pass": float(np.median(pass_days)) if pass_days else None,
@@ -332,11 +422,152 @@ def simulate(daily, rules: RuleSet, size: float = 1.0, months: int = 12, paths: 
         "mean_payouts": float(np.mean(payouts)), "mean_fees": float(np.mean(fees_all)),
         "cash_mean": float(cash.mean()), "cash_median": float(np.median(cash)), "cash_p10": float(np.percentile(cash, 10)), "cash_p90": float(np.percentile(cash, 90)),
         "p_net_loss": float((cash < 0).mean()), "worst_case_fees": float(max(fees_all)),
+        "own_median": float(np.median(own_all)), "own_p95": float(np.percentile(own_all, 95)), "p_own_over": float((own_all > own_limit).mean()),
     }
+
+
+class _Slot:
+    """One place for an account in plan(): an evaluation, the funded account after it, and the next evaluation when it is lost.
+    The rules are those of evaluate() and funded(), one day at a time. pay(fee) says whether the money for a fee is there; while
+    it is not, the account waits."""
+
+    def __init__(self, rules: RuleSet, full: bool, due: float):
+        self.rules, self.full, self.ended = rules, full, False
+        self._buy(due)
+
+    def _buy(self, due):
+        self.due, self.is_funded = due, False
+        r = self.rules
+        self.st = _Stage(r.account_size, r.drawdown_type, r.max_drawdown, r.drawdown_lock, r.daily_loss_limit, r.daily_loss_fails)
+        self.k, self.traded, self.best = 0, 0, 0.0
+
+    def _fund(self):
+        r = self.rules
+        self.is_funded = True
+        self.st = _Stage(r.account_size, r.funded_drawdown_type or r.drawdown_type, r.funded_max_drawdown or r.max_drawdown,
+                         r.funded_drawdown_lock if r.funded_drawdown_lock is not None else r.drawdown_lock,
+                         r.funded_daily_loss_limit if r.funded_daily_loss_limit is not None else r.daily_loss_limit, r.daily_loss_fails)
+        self.wins, self.since, self.best, self.payouts, self.base = 0, 0, 0.0, 0, r.account_size
+
+    def day(self, ev, fu, pay) -> float:
+        """Applies a day and returns the payout received on it."""
+        r, again = self.rules, _reset_price(self.rules)
+        if self.due:
+            if not pay(self.due):
+                return 0.0
+            self.due = 0.0
+        if not self.is_funded:
+            self.k += 1
+            if r.eval_fee_monthly and self.k > 1 and (self.k - 1) % 21 == 0:
+                self.due = r.eval_fee
+                if not pay(self.due):
+                    self._buy(r.eval_fee)                  # the subscription ran out, so the attempt is over
+                    return 0.0
+                self.due = 0.0
+            before = self.st.bal
+            lost, _ = self.st.day(*ev)
+            if lost:
+                self._buy(again)
+                return 0.0
+            self.traded += bool(ev[0] or ev[1] or ev[2])
+            self.best = max(self.best, self.st.bal - before)
+            profit = self.st.bal - r.account_size
+            if profit >= r.profit_target and self.traded >= r.min_trading_days and (r.consistency is None or self.best <= r.consistency * profit):
+                self._fund()
+                self.due = r.activation_fee
+                if self.due and pay(self.due):
+                    self.due = 0.0
+            elif r.eval_max_days is not None and self.k >= r.eval_max_days:
+                self._buy(again)
+            return 0.0
+        before = self.st.bal
+        lost, _ = self.st.day(*fu)
+        if lost:
+            self._buy(r.eval_fee)
+            return 0.0
+        got = self.st.bal - before
+        self.since += 1
+        self.wins += got >= r.winning_day_amount and got > 0
+        self.best = max(self.best, got)
+        amount = _payout(r, self.st.bal - r.account_size, self.st.bal - self.base, self.best, self.wins, self.since, self.payouts, self.full)
+        limit = self.st.floor if r.payout_moves_limit is None else max(self.st.floor, r.account_size + r.payout_moves_limit)
+        if not amount or self.st.bal - amount <= limit:
+            return 0.0
+        self.st.bal -= amount
+        self.st.fix(limit, r.payout_moves_limit is not None)
+        self.payouts += 1
+        self.wins, self.since, self.best, self.base = 0, 0, 0.0, self.st.bal
+        self.ended = r.max_payouts is not None and self.payouts >= r.max_payouts
+        return amount * r.profit_split
+
+
+def _reset_price(rules: RuleSet) -> float:
+    return rules.eval_fee if rules.reset_fee is None else rules.reset_fee
+
+
+def plan_path(ev: np.ndarray, fu: np.ndarray, rules: RuleSet, accounts: int = 3, share: float = 0.5, kept: float = 2.0, own_limit: float = 1000.0,
+              own_again: bool = False, refill: bool = False, full_payouts: bool = False) -> dict:
+    """One sequence of days (n x 3 arrays at the evaluation size and at the funded size) for a set of accounts that all copy
+    the same trades. The first evaluation is paid with your own money. `share` of every payout goes into a reserve until it holds the
+    price of one evaluation plus `kept` evaluations for each account; the rest is yours. Fees come out of the reserve first.
+    Your own money pays only until the first payout, up to own_limit, and with own_again also when no account is left.
+    Another account is bought when the reserve holds its price and `kept` evaluations for every account then open."""
+    price, slots, refilled = rules.eval_fee, [], 0
+    most, m = price * (1 + accounts * kept), {"reserve": 0.0, "own": 0.0, "yours": 0.0, "fees": 0.0, "paid": 0.0}
+    first, added, waited, by_month = None, [], False, []
+
+    def pay(fee):
+        nonlocal waited
+        short = max(0.0, fee - m["reserve"])
+        allowed = first is None or (own_again and all(s.ended or s.due for s in slots))
+        if short > 1e-9 and not (allowed and m["own"] + short <= own_limit + 1e-9):
+            waited = True
+            return False
+        m["reserve"] = max(0.0, m["reserve"] - fee)
+        m["own"] += short if short > 1e-9 else 0.0
+        m["fees"] += fee
+        return True
+
+    slots.append(_Slot(rules, full_payouts, price))
+    for j in range(len(ev)):
+        for s in slots:
+            if s.ended:
+                continue
+            got = s.day(ev[j], fu[j], pay)
+            if got:
+                put = min(share * got, max(0.0, most - m["reserve"]))
+                m["reserve"] += put
+                m["yours"] += got - put
+                m["paid"] += got
+                first = first or j + 1
+        n_open = sum(not s.ended for s in slots)
+        if (n_open if refill else len(slots)) < accounts and m["reserve"] >= price * (1 + (n_open + 1) * kept) - 1e-9 and pay(price):
+            slots.append(_Slot(rules, full_payouts, 0.0))
+            added.append(j + 1)
+        if (j + 1) % 21 == 0:
+            by_month.append((m["yours"] - m["own"], m["reserve"], sum(not s.ended and not s.due for s in slots)))
+    return {**m, "first": first, "added": added, "waited": waited, "stuck": any(s.due and not s.ended for s in slots), "months": by_month}
+
+
+def plan(daily, rules: RuleSet, size: float = 1.0, funded_size: float | None = None, months: int = 24, paths: int = 500, block: int = 5, seed: int = 0,
+         own_stop: float | None = None, haircut: float = 0.0, **choices) -> dict:
+    """plan_path() on many possible futures. choices: accounts, share, kept, own_limit, own_again, refill, full_payouts."""
+    if rules.eval_fee is None:
+        raise ValueError(f"enter the evaluation price of {rules.name} (eval_fee) first: {rules.fee_note}")
+    ev, fu, rng = _prepare(daily, size, own_stop, haircut), _prepare(daily, size if funded_size is None else funded_size, own_stop, haircut), np.random.default_rng(seed)
+    out = []
+    for _ in range(paths):
+        idx = _resample(np.arange(len(ev)), months * 21, block, rng)
+        out.append(plan_path(ev[idx], fu[idx], rules, **choices))
+    yours, own = np.array([o["yours"] - o["own"] for o in out]), np.array([o["own"] for o in out])
+    first = [o["first"] for o in out if o["first"] is not None]
+    return {"cash_mean": float(yours.mean()), "cash_median": float(np.median(yours)), "p_net_loss": float((yours < 0).mean()), "own_mean": float(own.mean()), "own_p90": float(np.percentile(own, 90)),
+            "p_waited": float(np.mean([o["waited"] for o in out])), "p_payout": len(first) / paths, "median_days_to_first_payout": float(np.median(first)) if first else None,
+            "reserve_mean": float(np.mean([o["reserve"] for o in out])), "accounts_mean": float(np.mean([o["months"][-1][2] for o in out]))}
 
 
 def size_sweep(daily, rules: RuleSet, sizes=(1, 2, 3, 4, 5), **kwargs) -> pd.DataFrame:
     """simulate() at several sizes. Look for a plateau: sizes where cash stays near its best while the chance of a net
     loss stays low. A single peak next to a cliff is a sizing accident, not a plan."""
-    keep = ["size", "pass_rate", "median_days_to_pass", "funded_loss_rate", "p_payout", "median_days_to_first_payout", "cash_mean", "cash_median", "cash_p10", "p_net_loss", "mean_fees"]
+    keep = ["size", "pass_rate", "median_days_to_pass", "funded_loss_rate", "p_payout", "median_days_to_first_payout", "cash_mean", "cash_median", "cash_p10", "p_net_loss", "mean_fees", "own_p95"]
     return pd.DataFrame([{k: v for k, v in simulate(daily, rules, size=s, **kwargs).items() if k in keep} for s in sizes])[keep]
