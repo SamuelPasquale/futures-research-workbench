@@ -151,3 +151,5 @@ def test_cli_tearsheet_and_portfolio(tmp_path, capsys):
     assert "2 components" in text and "mean pairwise correlation" in text
     net = 2 * pd.read_csv(tmp_path / "orb.csv")["net"].sum() + pd.read_csv(tmp_path / "sma_cross.csv")["net"].sum()
     assert f"{net:,.2f}" in text and "orb x2" in (tmp_path / "book.html").read_text()
+    assert cli.main(["account", "--trades", str(tmp_path / "orb.csv"), "--rules", "LucidFlex 50K", "--sizes", "1,2", "--paths", "20", "--months", "3"]) == 0
+    assert "mean fees" in capsys.readouterr().out

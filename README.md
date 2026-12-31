@@ -482,12 +482,12 @@ fwb account --trades lucky.csv --rules "LucidFlex 50K" --sizes 1,2,3,5,8
 ```
 rules: LucidFlex 50K (as of 2026-12-30; https://support.lucidtrading.com/en/articles/12945790)
 history: 1,042 trading days, 800 with trades; 1,000 resampled paths of 12 months, blocks of 5 days
-size pass rate days to pass funded lost P(payout) days to 1st payout mean cash median cash 10th pct cash P(net loss) mean fees
-   1       27%           11         93%       91%                 71     1,880       1,106        -1,900         36%     2,094
-   2       17%            7         95%       77%                 92       658        -521        -3,983         55%     3,476
-   3       15%            8         92%       70%                100       523      -1,180        -4,409         56%     3,600
-   5       11%           10         93%       39%                126    -1,729      -3,250        -4,960         76%     3,692
-   8        7%           15         93%       22%                141    -2,508      -3,430        -5,016         86%     3,549
+size pass rate days to pass funded lost P(payout) days to 1st payout mean cash median cash 10th pct cash P(net loss) mean fees 95th pct own money
+   1       27%           11         93%       91%                 71     1,967       1,198        -1,818         36%     2,007              2,234
+   2       17%            7         95%       77%                 92       757        -414        -3,887         55%     3,377              4,247
+   3       15%            8         92%       70%                100       616      -1,093        -4,299         56%     3,507              4,656
+   5       11%           10         93%       39%                126    -1,657      -3,175        -4,885         76%     3,620              5,254
+   8        7%           15         93%       22%                141    -2,457      -3,363        -4,934         86%     3,497              5,345
 ```
 
 (The input is the best variation from the sweep above, run without costs on data with no edge. The cash columns demonstrate the output and
@@ -501,6 +501,7 @@ How to read it:
 - **Funded lost:** The share of funded accounts lost during the simulation, which is high at every size. The more useful question is
   whether payouts occur first, and how many evaluations are needed to get there (mean fees).
 - **Cash:** Net of fees and the profit split. The 10th percentile represents a bad year.
+- **Own money:** The most money put in at one time before payouts cover it. The last column is exceeded in 5% of the simulated years.
 - **Mean and median:** Mean cash can be positive with no edge, since a small number of lucky paths can offset the cost of a cheap evaluation.
   The median and the probability of a net loss are more reliable.
 
