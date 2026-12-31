@@ -17,22 +17,23 @@ import pandas as pd
 
 from . import engine, portfolio as _portfolio, stats
 
-BG, PANEL, EDGE, SHADE, HOLD = "#1b1b1b", "#262626", "#4a4a4a", "#2a2a2a", "#0d3b7a"
-LINE, FALL, LOSS = "#2f8cf0", "#d2601a", "#e8692a"
-WHITE, TEXT, SUB, GRID, ZERO = "#ffffff", "#e6e6e6", "#b5b5b5", "#3a3a3a", "#9a9a9a"
-HOLD_TEXT, GOOD, BAD = "#8fc1ff", "#7fbfff", "#ff9a5c"
+BG, PANEL, SHADE, HOLD = "#121415", "#191c1e", "#1a1d1f", "#16303f"
+LINE, FALL, LOSS = "#5aa9e6", "#ff6a3d", "#ff6a3d"
+TEXT, SUB, GRID, ZERO = "#efe4cd", "#c2bba9", "#24292c", "#454c50"
+HOLD_TEXT, GOOD, BAD = "#a9d3f2", "#5aa9e6", "#ff6a3d"
+HEAD = "font-weight:500;font-stretch:125%;letter-spacing:-.02em"
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
 _CSS = """
-body{margin:0;background:#1b1b1b}.ts{color-scheme:dark;color:#e6e6e6;max-width:1200px;margin:0 auto;position:relative}
-.ts svg{display:block;width:100%;height:auto;font-family:"FWB Inter",Inter,"Segoe UI",system-ui,sans-serif;font-kerning:normal}
+body{margin:0;background:#121415}.ts{color-scheme:dark;color:#efe4cd;max-width:1200px;margin:0 auto;position:relative}
+.ts svg{display:block;width:100%;height:auto;font-family:Archivo,"Helvetica Neue",Arial,sans-serif;font-kerning:normal}
 .ts .narrow{display:none}@media screen and (max-width:700px){.ts .wide{display:none}.ts .narrow{display:block}}
-.ts button,.ts summary{font:600 14px "FWB Inter",Inter,"Segoe UI",system-ui,sans-serif;color:#e6e6e6;background:#262626;border:1px solid #4a4a4a;border-radius:7px;padding:7px 13px;cursor:pointer}
-.ts button:hover,.ts summary:hover{background:#333}.ts button{position:absolute;top:14px;right:16px}.ts button:focus-visible,.ts summary:focus-visible{outline:2px solid #2f8cf0;outline-offset:2px}
+.ts button,.ts summary{font:400 15px Archivo,"Helvetica Neue",Arial,sans-serif;color:#efe4cd;background:none;border:1px solid #454c50;border-radius:99px;padding:8px 17px;cursor:pointer}
+.ts button:hover,.ts summary:hover{border-color:#efe4cd}.ts button{position:absolute;top:14px;right:16px}.ts button:focus-visible,.ts summary:focus-visible{outline:2px solid #ff6a3d;outline-offset:2px}
 .ts details{padding:0 0 40px}.ts summary{display:block;width:max-content;margin:6px auto 0;list-style:none}.ts summary::-webkit-details-marker{display:none}
-.ts .tip{position:absolute;pointer-events:none;display:none;background:#e6e6e6;color:#1b1b1b;border-radius:6px;padding:7px 10px;font:13px/1.45 "FWB Inter",Inter,"Segoe UI",system-ui,sans-serif;white-space:nowrap}
-.ts h2{font:700 19px "FWB Inter",Inter,"Segoe UI",system-ui,sans-serif;margin:0 5% 12px}
-.ts pre{color:#e6e6e6;background:#262626;border-radius:8px;padding:16px;margin:0 5% 24px;overflow-x:auto;font-size:13px;line-height:1.5}
+.ts .tip{position:absolute;pointer-events:none;display:none;background:#efe4cd;color:#121415;border-radius:6px;padding:7px 10px;font:13px/1.45 Archivo,"Helvetica Neue",Arial,sans-serif;white-space:nowrap}
+.ts h2{font-weight:500;font-stretch:125%;font-size:21px;font-family:Archivo,"Helvetica Neue",Arial,sans-serif;margin:0 5% 12px}
+.ts pre{color:#efe4cd;background:#191c1e;border-radius:8px;padding:16px;margin:0 5% 24px;overflow-x:auto;font-size:13px;line-height:1.5}
 @media screen and (max-width:700px){.ts button{top:10px;right:12px;padding:5px 11px;font-size:13px}}
 @media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}.ts button,.ts details:not([open]),.ts summary{display:none}}
 """
@@ -55,7 +56,7 @@ root.querySelectorAll('.plot').forEach(function(p){
 });
 root.querySelector('button').addEventListener('click',function(){
   var svg=root.querySelector('.wide').cloneNode(true),box=svg.viewBox.baseVal,ns=svg.namespaceURI,st=document.createElementNS(ns,'style'),img=new Image();
-  st.textContent=document.getElementById('fonts').textContent+'svg{font-family:"FWB Inter",Inter,"Segoe UI",sans-serif}';svg.insertBefore(st,svg.firstChild);
+  st.textContent=document.getElementById('fonts').textContent+'svg{font-family:Archivo,"Helvetica Neue",Arial,sans-serif}';svg.insertBefore(st,svg.firstChild);
   svg.setAttribute('xmlns',ns);svg.setAttribute('width',box.width*2);svg.setAttribute('height',box.height*2);
   img.onload=function(){var c=document.createElement('canvas');c.width=box.width*2;c.height=box.height*2;var g=c.getContext('2d');
     setTimeout(function(){g.drawImage(img,0,0);c.toBlob(function(b){var a=document.createElement('a'),u=URL.createObjectURL(b);a.href=u;a.download=document.title.replace(/[^A-Za-z0-9 ._-]/g,'').trim().replace(/ +/g,'_')+'.png';document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(u);},4000);},'image/png');},60);};
@@ -87,14 +88,14 @@ def _pretty(name: str) -> str:
 @lru_cache(maxsize=1)
 def _assets() -> tuple[dict, str]:
     folder = resources.files("futures_workbench").joinpath("assets")
-    faces = "".join(f'@font-face{{font-family:"FWB Inter";font-weight:{w};src:url(data:font/woff2;base64,'
-                    f'{base64.b64encode(folder.joinpath(f"inter-{w}.woff2").read_bytes()).decode()}) format("woff2")}}' for w in ("400", "700"))
-    return json.loads(folder.joinpath("inter-widths.json").read_text(encoding="utf-8")), faces
+    font = base64.b64encode(resources.files("futures_workbench").joinpath("ui", "static", "archivo.woff2").read_bytes()).decode()
+    faces = f'@font-face{{font-family:Archivo;src:url(data:font/woff2;base64,{font}) format("woff2");font-weight:400 600;font-stretch:100% 125%}}'
+    return json.loads(folder.joinpath("archivo-widths.json").read_text(encoding="utf-8")), faces
 
 
 def _width(text: str, size: float, bold: bool = False) -> float:
     """Width of a line of text in the sheet's font."""
-    table = _assets()[0]["700" if bold else "400"]
+    table = _assets()[0]["head" if bold else "text"]
     return sum(table[ord(c) - 32] if 32 <= ord(c) < 127 else 620 for c in text) * size / 1000
 
 
@@ -151,13 +152,13 @@ class _Sheet:
 
     def __init__(self, narrow: bool = False):
         self.narrow, self.w = narrow, 640 if narrow else 1200
-        self.left, self.right = (74, 622) if narrow else (144, 1152)
+        self.left, self.right = (74, 622) if narrow else (138, 1144)
         self.size = 17.5 if narrow else 20.8                  # axis labels and tables
-        self.y, self.parts = (92.0 if narrow else 78.0), []
+        self.y, self.parts = (92.0 if narrow else 70.0), []
 
     def text(self, x, y, text, size, colour=TEXT, anchor="start", bold=False, extra=""):
         self.parts.append(f'<text x="{x:.1f}" y="{y:.1f}" font-size="{size:g}" fill="{colour}"{"" if anchor == "start" else f" text-anchor={chr(34)}{anchor}{chr(34)}"}'
-                          f'{" font-weight=" + chr(34) + "700" + chr(34) if bold else ""}{extra}>{html.escape(str(text))}</text>')
+                          f'{" style=" + chr(34) + HEAD + chr(34) if bold else ""}{extra}>{html.escape(str(text))}</text>')
 
     def rect(self, x, y, w, h, fill, extra="", inside=""):
         self.parts.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{max(w, 0):.1f}" height="{max(h, 0):.1f}" fill="{fill}"{extra}' + (f">{inside}</rect>" if inside else "/>"))
@@ -166,21 +167,21 @@ class _Sheet:
         self.parts.append(f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" stroke="{colour}" stroke-width="{width:g}"/>')
 
     def paragraph(self, text, size, colour=SUB, spacing=1.5, width=None):
-        for line in _wrap(text, size, (width or self.right - self.left + (0 if self.narrow else 30))):
+        for line in _wrap(text, size, (width or self.right - self.margin)):
             self.text(self.margin, self.y + size, line, size, colour)
             self.y += size * spacing
 
     @property
     def margin(self):
-        return 18 if self.narrow else self.left
+        return 18 if self.narrow else 56
 
     def heading(self, text):
-        size = 17 if self.narrow else 19
+        size = 19 if self.narrow else 23
         self.text(self.margin, self.y + size, text, size, TEXT, bold=True)
-        self.y += size + 18
+        self.y += size + 20
 
-    def _axis(self, top, height, lo, hi, label, ticks, fmt=lambda v: f"{v:,.0f}"):
-        """Horizontal grid lines with their values, and the axis title turned on its side."""
+    def _axis(self, top, height, lo, hi, ticks, fmt=lambda v: f"{v:,.0f}"):
+        """Horizontal grid lines with their values."""
         def Y(v):
             return top + (hi - v) / (hi - lo) * height
         if self.narrow and max(_width(fmt(t), self.size) for t in ticks) > self.left - 12:
@@ -189,9 +190,6 @@ class _Sheet:
             if lo - 1e-9 <= tick <= hi + 1e-9:
                 self.rule(self.left, Y(tick), self.right, Y(tick), GRID, 1.3)
                 self.text(self.left - 7, Y(tick) + self.size * 0.36, fmt(tick), self.size, SUB, "end")
-        if label and not self.narrow:
-            x, mid = min(50.0, self.left - 19 - max(_width(fmt(t), self.size) for t in ticks)), top + height / 2
-            self.text(x, mid, label, self.size, SUB, "middle", extra=f' transform="rotate(-90 {x} {mid:.1f})"')
         return Y
 
     def _date_marks(self, x, X, y):
@@ -211,12 +209,13 @@ class _Sheet:
 
     def curves(self, days, equity, drawdown, windows, ylabel):
         """The equity curve with its marked windows, and the drawdown below it on the same dates."""
-        inner0, inner1 = self.left + (0 if self.narrow else 26), self.right - (0 if self.narrow else 26)
+        inner0, inner1 = self.left + (0 if self.narrow else 8), self.right
         span = max(1, days[-1] - days[0])
 
         def X(d):
             return inner0 + (d - days[0]) / span * (inner1 - inner0)
         # equity
+        self.heading(ylabel)
         height, top = (330 if self.narrow else 440), self.y
         lo, hi = min(float(equity.min()), 0.0), max(float(equity.max()), 0.0)
         room = (hi - lo) or 1.0
@@ -225,7 +224,7 @@ class _Sheet:
             a, b = (float(np.clip(_days([win[k]])[0], days[0], days[-1])) for k in ("start", "end"))
             if win.get("holdout") or win.get("shade", True):
                 self.rect(X(a), top, X(b) - X(a), height, HOLD if win.get("holdout") else SHADE)
-        Y = self._axis(top, height, lo, hi, ylabel, _nice_ticks(lo + room * 0.06, hi - room * 0.12, 5 if not self.narrow else 4))
+        Y = self._axis(top, height, lo, hi, _nice_ticks(lo + room * 0.06, hi - room * 0.12, 5 if not self.narrow else 4))
         self.rule(self.left, Y(0), self.right, Y(0), ZERO, 1.4)
         small, spots = self.size * 0.88, {}
         for win in windows:
@@ -236,16 +235,24 @@ class _Sheet:
                 self.text(x, Y(0) - 13 if low else top + 26, text, small, HOLD_TEXT if low else SUB)
                 spots[low] = x + wide + 10
         keep = _thin(equity, 450 if self.narrow else 1000)
-        self.parts.append(f'<polyline points="{" ".join(f"{X(days[i]):.1f},{Y(equity[i]):.1f}" for i in keep)}" fill="none" stroke="{LINE}" stroke-width="{2.6 if self.narrow else 3.4}" stroke-linejoin="round"/>')
+        points, name = " ".join(f"{X(days[i]):.1f},{Y(equity[i]):.1f}" for i in keep), "rise-narrow" if self.narrow else "rise"
+        far = max(Y(lo) - Y(0), Y(0) - Y(hi), 1.0)            # the fill fades towards the zero line, above and below it
+        stops = "".join(f'<stop offset="{at}" stop-color="{LINE}" stop-opacity="{o}"/>' for at, o in ((0, 0.3), (0.5, 0.02), (1, 0.3)))
+        self.parts.append(f'<defs><linearGradient id="{name}" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="{Y(0) - far:.1f}" y2="{Y(0) + far:.1f}">{stops}</linearGradient></defs>')
+        self.parts.append(f'<polygon points="{X(days[0]):.1f},{Y(0):.1f} {points} {X(days[-1]):.1f},{Y(0):.1f}" fill="url(#{name})"/>')
+        self.parts.append(f'<polyline points="{points}" fill="none" stroke="{LINE}" stroke-width="{2.4 if self.narrow else 3}" stroke-linejoin="round" stroke-linecap="round"/>')
         self._date_marks(days, X, top + height + self.size * 1.25)
         plot_top, self.y = top, top + height + self.size * 1.25 + 40
         # drawdown
+        self.heading("Drawdown ($)")
+        self.y += 8
         height, top = (130 if self.narrow else 160), self.y
         lo = min(float(drawdown.min()), 0.0) or -1.0
-        Y = self._axis(top, height, lo * 1.05, 0.0, "Drawdown ($)", [t for t in _nice_ticks(lo * 1.05, 0.0, 3)])
+        Y = self._axis(top, height, lo * 1.05, 0.0, _nice_ticks(lo * 1.05, 0.0, 3))
         keep = _thin(drawdown, 450 if self.narrow else 1000)
-        steps = "".join(f"H{X(days[i]):.1f}V{Y(drawdown[i]):.1f}" for i in keep)
-        self.parts.append(f'<path d="M{X(days[0]):.1f} {Y(0):.1f}{steps}V{Y(0):.1f}Z" fill="{FALL}"/>')
+        points = " ".join(f"{X(days[i]):.1f},{Y(drawdown[i]):.1f}" for i in keep)
+        self.parts.append(f'<polygon points="{X(days[0]):.1f},{Y(0):.1f} {points} {X(days[-1]):.1f},{Y(0):.1f}" fill="{FALL}" fill-opacity="0.32"/>')
+        self.parts.append(f'<polyline points="{points}" fill="none" stroke="{FALL}" stroke-width="{1.5 if self.narrow else 1.9}" stroke-linejoin="round"/>')
         self.rule(self.left, Y(0), self.right, Y(0), ZERO, 1.4)
         self._date_marks(days, X, top + height + self.size * 1.25)
         self.parts.append(f'<line class="hair" x1="0" x2="0" y1="{plot_top:.1f}" y2="{top + height:.1f}" stroke="{TEXT}" stroke-width="1.2" visibility="hidden"/>')
@@ -253,8 +260,8 @@ class _Sheet:
         self.y = top + height + self.size * 1.25 + 48
 
     def table(self, header, rows, marked=(), first=1.13):
-        """Boxed cells. marked: columns shown in blue (the holdout)."""
-        x0, x1 = (12, self.w - 12) if self.narrow else (134, 1163)
+        """Rows without boxes. marked: columns with a blue ground (the holdout)."""
+        x0, x1 = (8, self.w - 8) if self.narrow else (42, 1158)
         rows, n = [[str(c) for c in r] for r in rows], len(header)
         size, pad = self.size, 10 if self.narrow else 14
         head = [_wrap(h, size, 130 if self.narrow else 210) or [""] for h in map(str, header)]
@@ -269,28 +276,33 @@ class _Sheet:
         spare = x1 - x0 - sum(need)
         even = (x1 - x0) / (n - 1 + first)
         cols = [even * first] + [even] * (n - 1) if all(v <= e for v, e in zip(need, [even * first] + [even] * (n - 1))) else [v + spare / n for v in need]
-        edges, line = np.concatenate([[x0], x0 + np.cumsum(cols)]), 34.2 * (0.9 if self.narrow else 1)
+        edges, line = np.concatenate([[x0], x0 + np.cumsum(cols)]), 40 * (0.86 if self.narrow else 1)
         deep = max(len(h) for h in head)
         y = self.y
         heights = [line + (deep - 1) * size * 1.15] + [line] * len(rows)
+        for c in marked:
+            self.rect(edges[c] + 4, y, cols[c] - 4, sum(heights), HOLD, ' rx="8"')
         for r, h in enumerate(heights):
+            if r:
+                self.rule(x0 + pad, y, x1 - pad, y, GRID, 1.2)
             for c in range(n):
-                fill = HOLD if c in marked and r else BG
-                self.rect(edges[c], y, cols[c], h, fill, f' stroke="{EDGE}" stroke-width="1.6"')
                 right = c > 0
                 for k, text in enumerate(head[c] if r == 0 else [rows[r - 1][c]]):
-                    self.text(edges[c + 1] - pad if right else edges[c] + pad, y + line / 2 + size * 0.36 + k * size * 1.15, _fit(text, size, cols[c] - pad), round(size, 1), SUB if r == 0 else TEXT, "end" if right else "start")
+                    self.text(edges[c + 1] - pad if right else edges[c] + pad, y + line / 2 + size * 0.36 + k * size * 1.15, _fit(text, size, cols[c] - pad), round(size, 1), SUB if r == 0 or c == 0 else TEXT, "end" if right else "start")
             y += h
         self.y = y + 8
 
     def bars(self, labels, values, ylabel, show=True, height=None, colours=None):
         """Bars from zero: blue above, orange below, with the value on each."""
-        values, height, top = [float(v) for v in values], height or (190 if self.narrow else 215), self.y
+        values, height = [float(v) for v in values], height or (190 if self.narrow else 215)
+        if ylabel:
+            self.heading(ylabel)
+        top = self.y
         span = max(max(values), -min(values), 1e-9)
         lo, hi = min(0.0, min(values)) - (span * 0.18 if min(values) < 0 or show else 0), max(0.0, max(values)) + span * (0.2 if show else 0.05)
         if min(values) >= 0:
             lo = 0.0
-        Y = self._axis(top, height, lo, hi, ylabel, _nice_ticks(lo, hi, 4))
+        Y = self._axis(top, height, lo, hi, _nice_ticks(lo, hi, 4))
         slot, small = (self.right - self.left) / len(values), self.size * 0.87
         if show:
             small = min(small, max(10.0, small * (slot - 4) / max(_width(_short(v), small) for v in values)))
@@ -298,7 +310,7 @@ class _Sheet:
         for i, (text, v) in enumerate(zip(labels, values)):
             x, tone = self.left + slot * (i + 0.5), (colours[i] if colours is not None else v)
             wide = slot * 0.62 if show else max(1.0, slot - 2)
-            self.rect(x - wide / 2, min(Y(v), Y(0)), wide, abs(Y(v) - Y(0)), LINE if tone >= 0 else LOSS, inside=f"<title>{html.escape(str(text))}: {v:,.0f}</title>")
+            self.rect(x - wide / 2, min(Y(v), Y(0)), wide, abs(Y(v) - Y(0)), LINE if tone >= 0 else LOSS, ' rx="4"' if wide > 14 else "", inside=f"<title>{html.escape(str(text))}: {v:,.0f}</title>")
             if show:
                 self.text(x, Y(v) + (small * 1.15 if v < 0 else -8), _short(v), round(small, 1), TEXT, "middle")
             if i % every == 0:
@@ -310,7 +322,7 @@ class _Sheet:
         height, top = (170 if self.narrow else 200), self.y
         lo, hi = min(0.0, float(values.min())), max(0.0, float(values.max()))
         room = (hi - lo) or 1.0
-        Y = self._axis(top, height, lo - room * 0.05, hi + room * 0.05, ylabel, _nice_ticks(lo, hi, 4), lambda v: f"{v:.{digits}f}")
+        Y = self._axis(top, height, lo - room * 0.05, hi + room * 0.05, _nice_ticks(lo, hi, 4), lambda v: f"{v:.{digits}f}")
 
         def X(d):
             return self.left + (d - days[0]) / max(1, days[-1] - days[0]) * (self.right - self.left)
@@ -321,12 +333,12 @@ class _Sheet:
 
     def tiles(self, items):
         """Headline figures in rounded boxes: (label, value, small print, tone)."""
-        across, x0, x1 = (2, 12, self.w - 12) if self.narrow else (5, 134, 1163)
+        across, x0, x1 = (2, 18, self.w - 18) if self.narrow else (5, 56, 1144)
         gap, high = 14, 104 if self.narrow else 122
         wide = (x1 - x0 - gap * (across - 1)) / across
         for i, (label, value, under, tone) in enumerate(items):
             x, y = x0 + (i % across) * (wide + gap), self.y + (i // across) * (high + gap)
-            self.rect(x, y, wide, high, PANEL, ' stroke="#333333" rx="9"')
+            self.rect(x, y, wide, high, PANEL, ' rx="8"')
             big = min(28.0, 28.0 * (wide - 28) / max(1, _width(value, 28, True)))
             self.text(x + 15, y + high * 0.27, label, 15, SUB)
             self.text(x + 15, y + high * 0.62, value, round(big, 1), {"good": GOOD, "bad": BAD}.get(tone, TEXT), bold=True)
@@ -336,7 +348,7 @@ class _Sheet:
     def months(self, nets: dict, stars=()):
         """Years by months, shaded by size: blue for a gain, orange for a loss, with the total of each year."""
         years = sorted({int(k[:4]) for k in nets})
-        x0, x1 = (12, self.w - 12) if self.narrow else (138, 1160)
+        x0, x1 = (12, self.w - 12) if self.narrow else (52, 1146)
         first, big = (46, 11.5) if self.narrow else (66, 14.5)
         cell, high, top = (x1 - x0 - first) / 13, 30 if self.narrow else 36, max([abs(v) for v in nets.values()] + [1e-9])
         thousands = top >= 1000
@@ -355,7 +367,7 @@ class _Sheet:
                     continue
                 total += v
                 x = x0 + first + (m - 1) * cell
-                self.rect(x + 2, self.y + 2, cell - 4, high - 4, LINE if v >= 0 else FALL, f' fill-opacity="{0.22 + 0.68 * min(1, abs(v) / top):.2f}"', f"<title>{MONTHS[m - 1]} {year}: {money(v)}</title>")
+                self.rect(x + 2, self.y + 2, cell - 4, high - 4, LINE if v >= 0 else FALL, f' rx="4" fill-opacity="{0.14 + 0.5 * min(1, abs(v) / top):.2f}"', f"<title>{MONTHS[m - 1]} {year}: {money(v)}</title>")
                 text = cash(v)
                 self.text(x + cell / 2, self.y + high * 0.64, text, round(min(big, big * (cell - 6) / max(1, _width(text, big))), 1), TEXT, "middle")
             text = cash(total)
@@ -370,19 +382,19 @@ class _Sheet:
                 f'<rect width="{self.w}" height="{height}" fill="{BG}"/>{"".join(self.parts)}</svg>')
 
 
-PERIOD_ROWS = [("trades", "Trades", lambda v: f"{v:,.0f}"), ("days_traded", "Days traded", lambda v: f"{v:,.0f}"), ("net", "Net", money), ("net_per_year", "Net/yr, annualised", money), ("sharpe", "Sharpe (daily)", lambda v: f"{v:.2f}"),
-               ("profit_factor", "Profit factor", lambda v: f"{v:.2f}"), ("win_rate", "Win rate", lambda v: f"{v:.0%}"), ("avg_trade", "Avg trade", lambda v: money(v, True)),
+PERIOD_ROWS = [("trades", "Trades", lambda v: f"{v:,.0f}"), ("days_traded", "Days traded", lambda v: f"{v:,.0f}"), ("net", "Net", money), ("net_per_year", "Net per year", money), ("sharpe", "Sharpe ratio", lambda v: f"{v:.2f}"),
+               ("profit_factor", "Profit factor", lambda v: f"{v:.2f}"), ("win_rate", "Win rate", lambda v: f"{v:.0%}"), ("avg_trade", "Average trade", lambda v: money(v, True)),
                ("max_drawdown", "Max drawdown", lambda v: money(-abs(v))), ("worst_day", "Worst day", money)]
 
 
 def _heading(p: _Sheet, s: dict) -> None:
-    title = 28 if p.narrow else 36
+    title = 30 if p.narrow else 42
     for line in _wrap(s["title"], title, p.w - p.margin - (24 if p.narrow else 48), True):
-        p.text(p.margin, p.y + title * 0.78, line, title, WHITE, bold=True)
+        p.text(p.margin, p.y + title * 0.78, line, title, TEXT, bold=True)
         p.y += title * 1.22
     p.y += 2
     if s.get("subtitle"):
-        p.paragraph(s["subtitle"], 16 if p.narrow else 20, spacing=1.62, width=p.w - p.margin - 16)
+        p.paragraph(s["subtitle"], 16 if p.narrow else 20, spacing=1.62)
     p.y += 24
 
 
@@ -411,7 +423,7 @@ def _draw(s: dict, narrow: bool, days, equity, drawdown) -> str:
             values = [c.get(key) for c in cols]
             if all(v is None for v in values):
                 continue
-            name = (label + basis) if key in ("profit_factor", "win_rate") else "Avg day traded" if key == "avg_trade" and basis else label
+            name = (label + basis) if key in ("profit_factor", "win_rate") else "Average day traded" if key == "avg_trade" and basis else label
             rows.append([name] + ["n/a" if v is None or not np.isfinite(v) else fmt(v) for v in values])
         p.table([""] + [c["label"] for c in cols], rows, marked=[i + 1 for i, c in enumerate(cols) if c.get("holdout")])
         if s.get("cost_note"):
@@ -432,8 +444,8 @@ def _draw(s: dict, narrow: bool, days, equity, drawdown) -> str:
     if s.get("star_note"):
         p.paragraph("* " + s["star_note"], note)
     p.y += 26
-    p.text(p.w - (18 if narrow else 48), p.y, f"{s.get('source') or 'futures-workbench'}  |  backtest, not a forecast  |  {s.get('date') or dt.date.today().isoformat()}", 12.5 if narrow else 18, SUB, "end")
-    p.y += 24
+    p.text(p.margin, p.y, f"{s.get('source') or 'Futures Research Workbench'}, {s.get('date') or dt.date.today().isoformat()}. This is a backtest and not a forecast.", 13 if narrow else 17, SUB)
+    p.y += 40
     return p.done(f"Tear sheet of {s['title']}")
 
 

@@ -614,5 +614,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 This is research software and not trading or investment advice. No strategy with an edge is included. Futures trading carries
 substantial risk of loss.
-Released under the MIT License with no warranty. The tear sheets use the Inter font and the pages use the Archivo font. Both have their own license
-([Inter](src/futures_workbench/assets/INTER-LICENSE.txt), [Archivo](src/futures_workbench/ui/static/ARCHIVO-LICENSE.txt)).
+Released under the MIT License with no warranty. The pages and the tear sheets use the Archivo font, which has its own
+[license](src/futures_workbench/ui/static/ARCHIVO-LICENSE.txt).
