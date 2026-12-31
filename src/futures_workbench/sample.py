@@ -43,10 +43,12 @@ def generate(start: str = "2021-01-04", end: str = "2024-12-31", seed: int = 7) 
 
 
 def live(days: int = 70, seed: int = 8) -> tuple:
-    """(name, frame, trades, the result it follows): made-up actual trades for the page that compares them to a backtest."""
-    frame, _ = generate("2025-01-02", "2025-06-30", seed)["Sample trend"]
-    frame = frame.iloc[:days]
-    return "Actual trades (sample)", frame, int((frame["net"] != 0).sum()), "Sample trend"
+    """(name, frame, trades, the portfolio it follows): made-up actual trades of all sample strategies, for the pages that show
+    them by day and compare them to a backtest."""
+    parts = {name: frame.iloc[:days] for name, (frame, _) in generate("2025-01-02", "2025-06-30", seed).items()}
+    rows = [{"session": day, "strategy": name, "net": net} for name, frame in parts.items() for day, net in frame["net"].items() if net]
+    trades = pd.DataFrame(rows).sort_values(["session", "strategy"], ignore_index=True)
+    return "Actual trades (sample)", sum(parts.values()).round(2) + 0.0, trades, "p:Sample portfolio"
 
 
 def _erfinv(x: float) -> float:

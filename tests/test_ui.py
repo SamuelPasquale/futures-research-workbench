@@ -211,6 +211,7 @@ def test_demo_is_static_synthetic_and_self_contained(tmp_path):
     assert all("These prices were made up at random" in (tmp_path / f).read_text(encoding="utf-8") for f in files if f.endswith(("_SYNES.html", "_SYNNQ.html")))
     page = (tmp_path / "index.html").read_text()
     assert "simulated sample data" in page and '"mode":"demo"' in page and str(tmp_path) not in page
+    assert '"trades":{"Actual trades (sample)":[{"day":"2025-01-02"' in page and 'href="#monitor"' in page     # the calendar and the Monitor page need the trade list
     assert page.replace("http://www.w3.org/2000/svg", "").count("http://") == 0
     for name in files:
         text = (tmp_path / name).read_text()
