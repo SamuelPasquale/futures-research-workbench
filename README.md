@@ -33,7 +33,7 @@ The same features are available as commands and as a Python package.
 
 **[Demo on sample data](https://samuelpasquale.github.io/demo/)** · [Writing a strategy](docs/writing-a-strategy.md) · [Rule sets](docs/rule-sets.md) · [Changelog](CHANGELOG.md)
 
-> **Status: 0.5.** All features described below are working and tested. Review the fill rules before relying on a result, and
+> **Status: 0.6.** All features described below are working and tested. Review the fill rules before relying on a result, and
 > compare it to a tool you already trust.
 
 ## Install
