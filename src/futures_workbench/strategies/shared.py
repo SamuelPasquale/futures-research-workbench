@@ -46,7 +46,7 @@ def _sessions(bars: pd.DataFrame) -> list[tuple[dt.date, int, int]]:
 
 @dataclass
 class Raschke8020:
-    """After a day with a large move in one direction, waits for price to pass that day's low or high and turn back, then trades the turn.
+    """Follows a day with a large move in one direction. Opens a trade the next morning if the price passes that day's high or low and then reverses.
 
     My variant of the 80-20 setup from Street Smarts by Linda Raschke and Laurence Connors (1995).
 
@@ -119,7 +119,7 @@ def _regular_days(bars: pd.DataFrame, minute: np.ndarray) -> list[tuple[dt.date,
 
 @dataclass
 class VolatilityBreakout:
-    """Trades in the direction of the day once price has moved half of the previous day's range away from the open.
+    """Opens a trade when the price has moved half of the previous day's range from the opening price, and holds it until near the close.
 
     My variant of the volatility breakout from Long-Term Secrets to Short-Term Trading by Larry Williams.
 
@@ -157,7 +157,7 @@ class VolatilityBreakout:
 
 @dataclass
 class FirstHourTrendDay:
-    """After a quiet day, joins a strong move in one direction during the first hour and holds it until near the close.
+    """Opens a trade when the first hour after a quiet day moves clearly in one direction, and holds it until near the close.
 
     My rules for the trend day described by Linda Raschke.
 
@@ -197,7 +197,7 @@ class FirstHourTrendDay:
 
 @dataclass
 class NoiseAreaMomentum:
-    """Joins a move from the open that is larger than normal for that time of day, and leaves when price returns.
+    """Opens a trade when the day's move is larger than normal for that time of day, and closes it when the price returns.
 
     My implementation of Beat the Market by Carlo Zarattini, Andrew Aziz and Andrea Barbon (2024), with one contract per trade.
 

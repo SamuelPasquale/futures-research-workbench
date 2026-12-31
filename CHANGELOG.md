@@ -2,7 +2,7 @@
 
 ## 0.5.0
 
-- **Design:** The browser pages have a new design, clearer names and explanations for people who do not trade. They also work on a phone.
+- **Design:** The browser pages have a new design, plain names and an explanation of each term. They also work on a phone.
 - **Strategies page:** Make a strategy from menus, write code in the page, upload a file, or keep notes on ideas.
 - **Prop accounts:** The published rules of 29 accounts from six firms replace the illustrative rule sets. The evaluation and the funded account can
   have different sizes, and the page follows one account day by day.

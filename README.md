@@ -1,29 +1,29 @@
 # futures-research-workbench
 
-Open source application for backtesting and validating futures trading strategies, individually or combined into a portfolio. It runs in
-the browser on your own computer, and your data and strategies stay on that computer.
+The Futures Research Workbench is an open source application that tests futures trading strategies on historical market data. It measures what a
+strategy would have made or lost, checks whether the result is reliable, and estimates how the strategy would perform in a prop firm account.
+I designed the software to run on a personal computer, where all data and strategies remain private.
 
 ![The portfolio page, with sample results](docs/ui_portfolio.png)
 
-## What you can do with it
+## Features
 
-- **Backtest a strategy:** Load your own price data and strategy file, set the parameters and costs, and review the trades, equity curve,
-  drawdown and other metrics. Sample prices, three textbook examples and four strategies based on published research are included,
-  so it can be tried without either.
-- **Make a strategy:** Choose the entry, hours, stop and target from menus, write the rules in Python, or upload a file. A strategy made from
-  menus is saved as a short Python file that can be changed later.
-- **Validate the result:** Test the strategy for lookahead, keep a holdout period separate, and correct the statistics for the number of
-  variations you have tried.
-- **Build a portfolio:** Combine backtests with trade lists from NinjaTrader or another program, set the size of each strategy, and compare
-  the net profit, Sharpe ratio, drawdown, correlations and contribution of each strategy as the sizes change.
-- **Find a portfolio for an account:** Select a prop firm account, and the software searches for the strategies and sizes that leave the most
-  cash after fees while staying inside your limits. Part of the history is kept out of the search and used to check the result.
-- **Simulate prop accounts:** Run a strategy or a portfolio through the evaluation and funded stages of a prop firm account. The published
-  rules of 29 accounts from six firms are included, and you can enter others. The results include how often the evaluation is passed, how often a payout is reached, how long both take, and the cash
-  left after fees at each position size.
-- **Compare live results:** Load the trades you have actually made and see whether they are within the range that the backtest makes likely.
-- **Generate tear sheets:** Create a report for any strategy, trade list or portfolio as a single HTML file that can be opened, printed or
-  shared without the software.
+- **Strategy testing:** The application follows the rules of a strategy through historical prices, deducts trading costs, and records every
+  trade. Sample prices, three textbook examples and four strategies based on published research are included.
+- **Strategy development:** A strategy can be built from menus, written in Python or uploaded as a file. Many versions can be tested at once to
+  determine whether the result depends on one exact setting.
+- **Validation:** Every version tested is counted, and the statistics are adjusted to account for it. The application also checks for errors that
+  would allow a strategy to use future prices, and can set aside a final period of data to be used once at the end.
+- **Portfolio construction:** Backtests and trade lists from NinjaTrader or other programs can be combined and tested as one portfolio. Each
+  figure is updated as the size of a strategy is changed.
+- **Prop firm account simulation:** A strategy or portfolio is simulated under the rules of an account many times. The results include the chance
+  of passing the evaluation, the chance of receiving a payout, the time that both take, and the amount remaining after fees. The published
+  rules of 29 accounts from six firms are included, and others can be entered.
+- **Portfolio search:** For a selected account, the application searches for the strategies and sizes with the highest average amount
+  remaining after fees, within limits on the chance of losing money and the time to the first payout. Part of the history is excluded from the search and
+  used to check the result.
+- **Live results:** The trades that were actually made can be compared to the range expected from the backtest.
+- **Performance reports:** Any strategy, trade list or portfolio can be saved as a tear sheet, a single HTML file that opens without the software.
 
 The same features are available as commands and as a Python package.
 

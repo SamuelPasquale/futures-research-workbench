@@ -42,7 +42,7 @@ RULES = {r.name: r for r in [
         "winning_day_amount": (100, 150, 200, 250), "payout_cap": (1_000, 2_000, 2_500, 3_000), "eval_fee": (89, 146, 293, 407), "reset_fee": (50, 90, 170, 250), "max_contracts": (2, 4, 6, 10)},
         drawdown_lock=100, consistency=0.4, payout_min_winning_days=5, payout_share=0.5, payout_min_amount=500, max_payouts=5, payout_moves_limit=100, profit_split=0.9,
         fee_note="The price and the daily limit come from a review site that read them on November 5, 2026. Lucid Trading often discounts its prices.",
-        notes="The version with a daily loss limit, which only stops the day. It can be bought without one for more. " + _LIVE),
+        notes="The version with a daily loss limit, which only stops the day. A version without one costs more. " + _LIVE),
     *_sets(plan="Tradeify Select Flex", links=(_TRADEIFY + "12853921", _TRADEIFY + "12853966", _TRADEIFY + "14369021"), columns={
         **_select_eval, "winning_day_amount": (100, 150, 200, 250), "payout_cap": (1_250, 2_500, 3_500, 4_500)}, **_select,
         drawdown_lock=None, funded_drawdown_lock=100, consistency=0.4, min_trading_days=3, payout_min_winning_days=5, payout_share=0.5, payout_min_amount=250,
@@ -62,7 +62,7 @@ RULES = {r.name: r for r in [
         "payout_buffer": (1_100, 2_100, 3_100, 4_100), "payout_min_profit": (1_600, 2_600, 3_600, 4_600), "winning_day_amount": (100, 250, 300, 350),
         "payout_caps": ((1_000,), (1_500, 1_500, 2_000, 2_500, 2_500, 3_000), (2_000, 2_500, 2_500, 3_000, 4_000, 4_000), (2_500, 3_000, 3_000, 3_000, 4_000, 5_000))},
         eval_fee=None, drawdown_lock=100, eval_max_days=21, activation_fee=79, payout_min_winning_days=5, payout_min_amount=500, payout_consistency=0.5, max_payouts=6, profit_split=1.0,
-        fee_note="Apex changes its evaluation price with frequent sales and does not list it by account size, so enter the price you would pay. The $79 activation fee is the one on its home page.",
+        fee_note="Apex changes its evaluation price with frequent sales and does not list it by account size, so it has to be entered. The $79 activation fee is the one on its home page.",
         notes="The 30 calendar days are counted as 21 trading days. The daily limit of the funded account rises with its profit at the firm and stays at the first level here. "
               "The page does not say where the loss limit stops rising, so $100 above the start is assumed."),
     *_sets("MyFundedFutures", "MyFundedFutures Rapid", (_MFFU + "13134709", _MFFU + "13286582"), _ALL, {
