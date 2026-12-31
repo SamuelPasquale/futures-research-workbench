@@ -166,11 +166,11 @@ def _account(args) -> int:
     except ValueError as e:
         print(e, file=sys.stderr)
         return 2
-    table.columns = ["size", "pass rate", "days to pass", "funded lost", "P(payout)", "days to 1st payout", "mean cash", "median cash", "10th pct cash", "P(net loss)", "mean fees"]
+    table.columns = ["size", "pass rate", "days to pass", "funded lost", "P(payout)", "days to 1st payout", "mean cash", "median cash", "10th pct cash", "P(net loss)", "mean fees", "95th pct own money"]
     print(table.to_string(index=False, na_rep="-", formatters={
         "size": "{:g}".format, "pass rate": "{:.0%}".format, "funded lost": "{:.0%}".format, "P(payout)": "{:.0%}".format, "P(net loss)": "{:.0%}".format,
         "days to pass": "{:.0f}".format, "days to 1st payout": "{:.0f}".format, "mean cash": "{:,.0f}".format, "median cash": "{:,.0f}".format,
-        "10th pct cash": "{:,.0f}".format, "mean fees": "{:,.0f}".format}))
+        "10th pct cash": "{:,.0f}".format, "mean fees": "{:,.0f}".format, "95th pct own money": "{:,.0f}".format}))
     return 0
 
 

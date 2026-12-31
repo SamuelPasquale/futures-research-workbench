@@ -137,14 +137,14 @@ var FWB = (function () {
     return { net: net, low: low, high: high };
   }
   /* d: {net, low, high}. Buys an evaluation, buys another after a failure, trades the funded account after a pass, starts over when it ends.
-     o: {full: wait for the largest payout, stop: do not start over after the last payout, ownStop, haircut} */
+     o: {full: wait for the largest payout, stop: do not start over after the last payout, ownStop, haircut, tries: the most evaluations that are bought} */
   function simulate(d, r, list, evalSize, fundedSize, detail, o) {
     o = o || {}; var own = [], de = d, df = d; if (o.ownStop != null || o.haircut) { de = prepare(d, evalSize, o); df = prepare(d, fundedSize, o); evalSize = fundedSize = 1; }
     var days = list[0].length, cash = [], first = [], tries = 0, passes = 0, passDays = [], lost = 0, fundedN = 0, payouts = [], feesAll = [], months = detail ? [] : null, m, monthsN = Math.ceil(days / 21);
     for (var k = 0; k < list.length; k++) {
-      var p = list[k], t = 0, money = 0, fees = 0, one = null, n = 0, again = false, most = 0, flow = detail ? new Float64Array(monthsN) : null;
-      while (t < days) {
-        var e = evaluate(de, p, t, days, evalSize, r, again); fees += e.fees; if (fees - money > most) most = fees - money; if (flow) flow[Math.floor(t / 21)] -= e.fees;
+      var p = list[k], t = 0, money = 0, fees = 0, one = null, n = 0, again = false, most = 0, bought = 0, flow = detail ? new Float64Array(monthsN) : null;
+      while (t < days && (!o.tries || bought < o.tries)) {
+        bought++; var e = evaluate(de, p, t, days, evalSize, r, again); fees += e.fees; if (fees - money > most) most = fees - money; if (flow) flow[Math.floor(t / 21)] -= e.fees;
         if (e.outcome === 'unfinished') break; tries++; t += e.days; again = e.outcome === 'fail'; if (again) continue;
         passes++; passDays.push(e.days); if (t >= days) break;
         var f = funded(df, p, t, days, fundedSize, r, null, flow && function (i, v) { flow[Math.floor(i / 21)] += v; }, o.full); fundedN++; if (f.lost) lost++; money += f.paid; n += f.payouts;
@@ -202,7 +202,7 @@ var FWB = (function () {
     var cash = sorted(all.map(function (a) { return a.yours - a.own; })), own = sorted(all.map(function (a) { return a.own; })), first = sorted(all.filter(function (a) { return a.first !== null; }).map(function (a) { return a.first; })), months = [];
     for (var m = 0; m < all[0].months.length; m++) { var row = sorted(all.map(function (a) { return a.months[m][0]; })); months.push([quantile(row, 0.1), quantile(row, 0.5), quantile(row, 0.9), quantile(sorted(all.map(function (a) { return a.months[m][1]; })), 0.5), sum(all.map(function (a) { return a.months[m][2]; })) / n]); }
     var add = []; for (var k = 1; k < o.accounts; k++) { var at = sorted(all.filter(function (a) { return a.added.length >= k; }).map(function (a) { return a.added[k - 1]; })); add.push({ share: at.length / n, days: quantile(at, 0.5) }); }
-    return { mean: sum(cash) / n, median: quantile(cash, 0.5), low: quantile(cash, 0.1), high: quantile(cash, 0.9), pLoss: share(function (a) { return a.yours - a.own < 0; }), own: sum(own) / n, ownHigh: quantile(own, 0.9), reserve: avg(function (a) { return a.reserve; }), paid: avg(function (a) { return a.paid; }), fees: avg(function (a) { return a.fees; }),
+    return { mean: sum(cash) / n, median: quantile(cash, 0.5), low: quantile(cash, 0.1), high: quantile(cash, 0.9), pLoss: share(function (a) { return a.yours - a.own < 0; }), own: sum(own) / n, ownHigh: quantile(own, 0.95), reserve: avg(function (a) { return a.reserve; }), paid: avg(function (a) { return a.paid; }), fees: avg(function (a) { return a.fees; }),
       waited: share(function (a) { return a.waited; }), stuck: share(function (a) { return a.stuck; }), pPayout: first.length / n, daysToPayout: quantile(first, 0.5), months: months, added: add };
   }
   /* The lowest point of each day for several strategies held together, minute by minute, as combined_low() in account.py.
@@ -222,10 +222,11 @@ var FWB = (function () {
     });
   }
   /* What would have happened from one day on, in the order the days came. */
-  function replay(d, r, from, evalSize, fundedSize, length) {
-    var n = Math.min(d.net.length, from + (length || d.net.length)), path = new Int32Array(n), i, t = from, rows = [], events = [], fees = 0, paid = 0, again = false; for (i = 0; i < n; i++) path[i] = i;
+  function replay(d, r, from, evalSize, fundedSize, length, tries) {
+    var n = Math.min(d.net.length, from + (length || d.net.length)), path = new Int32Array(n), i, t = from, rows = [], events = [], fees = 0, paid = 0, again = false, bought = 0; for (i = 0; i < n; i++) path[i] = i;
     function log(k, stage, st, take) { rows.push({ i: k, stage: stage, bal: st.bal, floor: st.floor, account: events.length }); if (take) { paid += take; events.push({ i: k, what: 'payout', amount: take }); } }
-    while (t < n) {
+    while (t < n && (!tries || bought < tries)) {
+      bought++;
       var e = evaluate(d, path, t, n, evalSize, r, again, log); fees += e.fees; if (e.outcome === 'unfinished') break; t += e.days; again = e.outcome === 'fail'; events.push({ i: t - 1, what: e.outcome === 'pass' ? 'passed' : 'failed' }); if (again) continue; if (t >= n) break;
       var f = funded(d, path, t, n, fundedSize, r, log); t += f.days; if (f.lost) events.push({ i: t - 1, what: 'lost' }); else if (f.finished) events.push({ i: t - 1, what: 'finished' }); else break;
     }
@@ -246,12 +247,13 @@ var FWB = (function () {
     return { net: net, low: low, high: high };
   }
   /* Average cash, minus a penalty that puts every portfolio outside the limits behind every one inside them. */
-  function rate(s, limits) { var over = Math.max(0, s.pLoss - limits.loss) * 100 + (limits.own == null ? 0 : Math.max(0, s.ownHigh - limits.own) / limits.own * 50) + (s.daysToPayout === null || s.pPayout < 0.5 ? 100 : Math.max(0, s.daysToPayout - limits.days) / 2); return over > 0 ? -1e7 * (1 + over) + s.mean : s.mean; }
-  /* items: [{key, net, low, high}] on one calendar. Returns a function that does one slice of work: {done, tried, best}. */
+  function rate(s, limits) { var over = Math.max(0, s.pLoss - limits.loss) * 100 + (limits.own == null ? 0 : Math.max(0, s.ownHigh - limits.own) / limits.own * 50) + Math.max(0, limits.pay - s.pPayout) * 100 + (s.daysToPayout === null ? 100 : Math.max(0, s.daysToPayout - limits.days) / 2); return over > 0 ? -1e7 * (1 + over) + s.mean : s.mean; }
+  /* items: [{key, net, low, high}] on one calendar. limits: {loss, pay, days, own, sizes, most, months, tries}, where months and tries say
+     how the account is traded in the test. Returns a function that does one slice of work: {done, tried, best}. */
   function search(items, r, limits) {
-    var n = items[0].net.length, cut = Math.floor(n * 0.7), choices = limits.sizes, quick = paths(cut, 150, 252, 11), full = paths(cut, 600, 252, 12), late = paths(n - cut, 600, 252, 13);
+    var n = items[0].net.length, cut = Math.floor(n * 0.7), choices = limits.sizes, long = limits.months * 21, how = { tries: limits.tries }, quick = paths(cut, 150, long, 11), full = paths(cut, 600, long, 12), late = paths(n - cut, 600, long, 13);
     var seen = {}, tried = 0, all = [], beam = [items.map(function () { return 0; })], queue = [], round = 0, final = null, out = [];
-    function test(sizes) { var s = simulate(mix(items, sizes, 0, cut), r, quick, 1, 1); tried++; return { sizes: sizes, score: rate(s, limits) }; }
+    function test(sizes) { var s = simulate(mix(items, sizes, 0, cut), r, quick, 1, 1, false, how); tried++; return { sizes: sizes, score: rate(s, limits) }; }
     /* With many strategies only the additions that help the average profit per unit of risk the most are simulated. */
     var many = items.length > 20, avg = [], cov = [];
     if (many) { items.forEach(function (x, i) { var t = 0; for (var k = 0; k < cut; k++) t += x.net[k]; avg[i] = t / cut; }); items.forEach(function (x, i) { cov[i] = new Float64Array(items.length); for (var j = 0; j <= i; j++) { var t = 0, y = items[j].net; for (var k = 0; k < cut; k++) t += (x.net[k] - avg[i]) * (y[k] - avg[j]); cov[i][j] = cov[j][i] = t / cut; } }); }
@@ -275,12 +277,12 @@ var FWB = (function () {
           continue;
         }
         if (final.length) {                                  /* a portfolio is judged by how it does at slightly smaller and larger sizes too */
-          var c = final.shift(), d = mix(items, c.sizes, 0, cut), runs = [0.8, 1, 1.25].map(function (x) { return simulate(d, r, full, x, x); });
+          var c = final.shift(), d = mix(items, c.sizes, 0, cut), runs = [0.8, 1, 1.25].map(function (x) { return simulate(d, r, full, x, x, false, how); });
           out.push({ sizes: c.sizes, score: Math.min(rate(runs[1], limits), sum(runs.map(function (x) { return rate(x, limits); })) / 3), early: runs[1] }); continue;
         }
         out.sort(function (a, b) { return b.score - a.score; });
         var kept = {}, best = out.filter(function (o) { var id = o.sizes.map(Boolean).join(); if (kept[id]) return false; return kept[id] = true; }).slice(0, 5);
-        best.forEach(function (b) { b.late = simulate(mix(items, b.sizes, cut, n), r, late, 1, 1); b.inside = b.early.pLoss <= limits.loss && b.early.daysToPayout !== null && b.early.pPayout >= 0.5 && b.early.daysToPayout <= limits.days && (limits.own == null || b.early.ownHigh <= limits.own); });
+        best.forEach(function (b) { b.late = simulate(mix(items, b.sizes, cut, n), r, late, 1, 1, false, how); b.inside = b.early.pLoss <= limits.loss && b.early.daysToPayout !== null && b.early.pPayout >= limits.pay && b.early.daysToPayout <= limits.days && (limits.own == null || b.early.ownHigh <= limits.own); });
         return { done: true, tried: tried, best: best, cut: cut };
       }
       return { done: false, tried: tried, left: queue.length + (final ? final.length : 0) };

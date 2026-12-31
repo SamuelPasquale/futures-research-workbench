@@ -39,10 +39,10 @@ _topstep = {"profit_target": (3_000, 6_000, 9_000), "max_drawdown": (2_000, 3_00
 RULES = {r.name: r for r in [
     *_sets("Lucid Trading", "LucidFlex", (_LUCID + "12945790", _LUCID + "12945815", _LUCID + "12945796", _LUCID + "12945795"), _ALL, {
         "profit_target": (1_250, 3_000, 6_000, 9_000), "max_drawdown": (1_000, 2_000, 3_000, 4_500), "daily_loss_limit": (600, 1_200, 1_800, 2_700),
-        "winning_day_amount": (100, 150, 200, 250), "payout_cap": (1_000, 2_000, 2_500, 3_000), "eval_fee": (89, 146, 293, 407), "reset_fee": (50, 90, 170, 250), "max_contracts": (2, 4, 6, 10)},
+        "winning_day_amount": (100, 150, 200, 250), "payout_cap": (1_000, 2_000, 2_500, 3_000), "eval_fee": (74, 131, 248, 362), "reset_fee": (50, 90, 170, 250), "max_contracts": (2, 4, 6, 10)},
         drawdown_lock=100, consistency=0.4, payout_min_winning_days=5, payout_share=0.5, payout_min_amount=500, max_payouts=5, payout_moves_limit=100, profit_split=0.9,
-        fee_note="The price and the daily limit come from a review site that read them on November 5, 2026. Lucid Trading often discounts its prices.",
-        notes="The version with a daily loss limit, which only stops the day. A version without one costs more. " + _LIVE),
+        fee_note="The price and the daily limit come from review sites that checked them in December 2026. Lucid Trading often discounts its prices.",
+        notes="The version with a daily loss limit, which only stops the day. The version without one costs $15 to $45 more. " + _LIVE),
     *_sets(plan="Tradeify Select Flex", links=(_TRADEIFY + "12853921", _TRADEIFY + "12853966", _TRADEIFY + "14369021"), columns={
         **_select_eval, "winning_day_amount": (100, 150, 200, 250), "payout_cap": (1_250, 2_500, 3_500, 4_500)}, **_select,
         drawdown_lock=None, funded_drawdown_lock=100, consistency=0.4, min_trading_days=3, payout_min_winning_days=5, payout_share=0.5, payout_min_amount=250,

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.1
+
+- **Explanations:** Every number, limit and setting now says what it measures, over what period and what it assumes. A sentence below each slider changes
+  with its value.
+- **Length and failures:** The length of an account test and the number of evaluations that may be bought can be selected on the Prop accounts page, in
+  the portfolio search and in the comparison. The search always used one year with a new evaluation after every failure before.
+- **Portfolio search:** Added a limit for the chance of a payout, marked the figures that are outside a limit, and explained each figure below the results. A strategy with a
+  short history is left out instead of stopping the search.
+- **Live results:** The chart of an account shows where a lost account ends and a new one starts.
+- **Prop accounts:** Corrected the LucidFlex prices to those of the version with a daily loss limit, which is the version that is included.
+- **Fixed:** `fwb account` stopped with an error instead of printing its table. The table now also shows the own money that a plan needs.
+
 ## 0.5.0
 
 - **Design:** The browser pages have a new design, plain names and an explanation of each term. They also work on a phone.

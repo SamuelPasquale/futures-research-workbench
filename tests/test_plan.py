@@ -113,7 +113,7 @@ def test_the_page_gives_the_same_plan_and_the_same_lows(tmp_path):
     (tmp_path / "run.js").write_text("""const F=require(process.argv[2]),x=JSON.parse(require('fs').readFileSync(process.argv[3])),d={net:x.d[0],low:x.d[1],high:x.d[2]},p=[...Array(d.net.length).keys()];
 const out=[];for(const r of x.rules)for(const o of x.plans){const q={accounts:o.accounts,share:o.share,kept:o.kept,ownLimit:o.own_limit,ownAgain:o.own_again,refill:o.refill,full:o.full_payouts,ownStop:900,haircut:0.1};
 out.push(F.planPath(F.prepare(d,2,q),F.prepare(d,1,q),p,r,q));}
-const s=x.rules.map(r=>F.simulate(d,r,[p],2,1,false,{ownStop:900,haircut:0.1,full:true,stop:true}));console.log(JSON.stringify([out,F.combinedLow(x.parts,x.dates),s]));""")
+const s=x.rules.map(r=>F.simulate(d,r,[p],2,1,false,{ownStop:900,haircut:0.1,full:true,stop:true})).concat(x.rules.map(r=>F.simulate(d,r,[p],2,1,false,{tries:2})));console.log(JSON.stringify([out,F.combinedLow(x.parts,x.dates),s]));""")
     core = Path(A.__file__).parent / "ui" / "static" / "core.js"
     got, low, single = json.loads(subprocess.run(["node", str(tmp_path / "run.js"), str(core), str(tmp_path / "in.json")], capture_output=True, text=True, check=True).stdout)
     f = pd.DataFrame(d, columns=["net", "low", "high"])
@@ -130,8 +130,30 @@ const s=x.rules.map(r=>F.simulate(d,r,[p],2,1,false,{ownStop:900,haircut:0.1,ful
     assert low == pytest.approx(A.combined_low([(p["size"], pd.DataFrame({"low": p["data"]["low"]}, index=index), p["paths"]) for p in parts], index).tolist())
     A_resample, A._resample = A._resample, lambda days, *a: days[:n]
     try:
-        for r, s in zip(sets, single):
-            w = A.simulate(f, r, size=2, funded_size=1, months=19, paths=1, own_stop=900, haircut=0.1, full_payouts=True, stop_after_last=True)
+        some = dict(own_stop=900, haircut=0.1, full_payouts=True, stop_after_last=True)
+        for r, s, how in [(r, s, some) for r, s in zip(sets, single)] + [(r, s, dict(max_evaluations=2)) for r, s in zip(sets, single[len(sets):])]:
+            w = A.simulate(f, r, size=2, funded_size=1, months=19, paths=1, **how)
             assert s["own"] == pytest.approx(w["own_median"]) and s["mean"] == pytest.approx(w["cash_mean"])
     finally:
         A._resample = A_resample
+
+
+def test_a_limit_on_the_number_of_evaluations():
+    lose = frame([(-1000, -1000, 0)] * 30)
+    assert A.simulate(lose, rules(eval_fee=100), months=1, paths=5, max_evaluations=1)["mean_fees"] == 100
+    assert A.simulate(lose, rules(eval_fee=100), months=1, paths=5, max_evaluations=3)["mean_fees"] == 300
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js")
+def test_the_search_keeps_to_its_limits(tmp_path):
+    core = Path(A.__file__).parent / "ui" / "static" / "core.js"
+    rng = np.random.default_rng(4)
+    items = [{"key": str(k), "net": n.tolist(), "low": np.minimum(n, 0).tolist(), "high": np.maximum(n, 0).tolist()} for k, n in enumerate(rng.normal(140, 450, (3, 700)))]
+    (tmp_path / "in.json").write_text(json.dumps({"items": items, "rules": json.loads(firms.RULES["LucidFlex 50K"].to_json())}))
+    (tmp_path / "run.js").write_text("""const F=require(process.argv[2]),x=JSON.parse(require('fs').readFileSync(process.argv[3])),out=[];
+for(const [months,tries,loss] of [[6,0,.4],[24,0,.4],[12,1,.6]]){const s=F.search(x.items,x.rules,{loss,pay:.3,days:200,own:1500,sizes:[1,2],most:3,months,tries});let r;do r=s(500);while(!r.done);out.push(r.best.map(b=>[b.inside,b.early.pLoss,b.early.pPayout,b.early.ownHigh,b.early.fees,b.early.attempts]));}
+console.log(JSON.stringify(out));""")
+    short, long_, once = json.loads(subprocess.run(["node", str(tmp_path / "run.js"), str(core), str(tmp_path / "in.json")], capture_output=True, text=True, check=True).stdout)
+    for best, loss in ((short, 0.4), (long_, 0.4), (once, 0.6)):
+        assert best and all((b[1] <= loss and b[2] >= 0.3 and b[3] <= 1500) or not b[0] for b in best)
+    assert max(b[4] for b in once) == firms.RULES["LucidFlex 50K"].eval_fee and max(b[5] for b in once) <= 1 < min(b[5] for b in long_)

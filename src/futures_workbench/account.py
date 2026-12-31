@@ -365,7 +365,7 @@ def _prepare(daily, size: float, own_stop: float | None = None, haircut: float =
 
 def simulate(daily, rules: RuleSet, size: float = 1.0, months: int = 12, paths: int = 1000, block: int = 5, seed: int = 0,
              funded_size: float | None = None, full_payouts: bool = False, stop_after_last: bool = False, own_stop: float | None = None,
-             haircut: float = 0.0, own_limit: float = 1000.0) -> dict:
+             haircut: float = 0.0, own_limit: float = 1000.0, max_evaluations: int | None = None) -> dict:
     """Runs `paths` resampled futures of `months` (21 trading days each) through the whole business: buy an evaluation,
     buy another after a failure, trade the funded account after a pass, take payouts, start over when it is lost.
 
@@ -374,7 +374,8 @@ def simulate(daily, rules: RuleSet, size: float = 1.0, months: int = 12, paths: 
     funded_size: a different multiplier once the account is funded (None = size).
     full_payouts: wait for the firm's largest payout. stop_after_last: do not start over after the last payout.
     own_stop, haircut: see _prepare.
-    own_limit: p_own_over is the chance that the fees paid before payouts cover them come to more than this."""
+    own_limit: p_own_over is the chance that the fees paid before payouts cover them come to more than this.
+    max_evaluations: stop when this many evaluations were bought (None = buy another after every failure)."""
     if rules.eval_fee is None:
         raise ValueError(f"enter the evaluation price of {rules.name} (eval_fee) first: {rules.fee_note}")
     ev, fu = _prepare(daily, size, own_stop, haircut), _prepare(daily, size if funded_size is None else funded_size, own_stop, haircut)
@@ -384,8 +385,9 @@ def simulate(daily, rules: RuleSet, size: float = 1.0, months: int = 12, paths: 
     cash, first_pay, attempts, passes, pass_days, funded_lost, funded_n, payouts, fees_all, own_all = [], [], 0, 0, [], 0, 0, [], [], []
     for _ in range(paths):
         idx = _resample(np.arange(len(ev)), horizon, block, rng)
-        t, money, fees, first, n_pay, again, own = 0, 0.0, 0.0, None, 0, False, 0.0
-        while t < horizon:
+        t, money, fees, first, n_pay, again, own, bought = 0, 0.0, 0.0, None, 0, False, 0.0, 0
+        while t < horizon and (max_evaluations is None or bought < max_evaluations):
+            bought += 1
             e = evaluate(ev[idx[t:]], rules, again)
             fees += e["fees"]
             own = max(own, fees - money)
@@ -561,7 +563,7 @@ def plan(daily, rules: RuleSet, size: float = 1.0, funded_size: float | None = N
         out.append(plan_path(ev[idx], fu[idx], rules, **choices))
     yours, own = np.array([o["yours"] - o["own"] for o in out]), np.array([o["own"] for o in out])
     first = [o["first"] for o in out if o["first"] is not None]
-    return {"cash_mean": float(yours.mean()), "cash_median": float(np.median(yours)), "p_net_loss": float((yours < 0).mean()), "own_mean": float(own.mean()), "own_p90": float(np.percentile(own, 90)),
+    return {"cash_mean": float(yours.mean()), "cash_median": float(np.median(yours)), "p_net_loss": float((yours < 0).mean()), "own_mean": float(own.mean()), "own_p95": float(np.percentile(own, 95)),
             "p_waited": float(np.mean([o["waited"] for o in out])), "p_payout": len(first) / paths, "median_days_to_first_payout": float(np.median(first)) if first else None,
             "reserve_mean": float(np.mean([o["reserve"] for o in out])), "accounts_mean": float(np.mean([o["months"][-1][2] for o in out]))}
 

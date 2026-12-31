@@ -13,7 +13,7 @@ The published rules of 29 accounts are included and can be used by name. They we
 | MyFundedFutures | `MyFundedFutures Rapid 25K`, `MyFundedFutures Rapid 50K`, `MyFundedFutures Rapid 100K`, `MyFundedFutures Rapid 150K` | [1](https://help.myfundedfutures.com/en/articles/13134709), [2](https://help.myfundedfutures.com/en/articles/13286582) |
 | FundedNext | `FundedNext Flex 50K`, `FundedNext Flex 100K`, `FundedNext Flex 150K` | [1](https://helpfutures.fundednext.com/en/articles/17229829), [2](https://helpfutures.fundednext.com/en/articles/17229848) |
 
-- **Lucid Trading:** The price, reset price and daily limit come from a review site that read them on November 5, 2026.
+- **Lucid Trading:** The price, reset price and daily limit come from review sites that checked them in December 2026.
 - **MyFundedFutures:** The price comes from a review site that read it on September 5, 2026.
 - **Apex Trader Funding:** The evaluation price changes with frequent sales, so it is left empty and must be entered. The 30 calendar days are
   counted as 21 trading days, and the loss limit is assumed to stop $100 above the start.
