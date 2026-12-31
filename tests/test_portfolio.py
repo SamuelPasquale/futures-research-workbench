@@ -101,7 +101,7 @@ def test_tear_sheets_render(results, tmp_path):
     study = research.Study(str(tmp_path / "l.jsonl"))
     page = tearsheet.render(r, card_text=research.card_text(study.report(r, "orb")))
     assert page.startswith("<!DOCTYPE html>") and page.count("<svg") >= 4 and "Report card" in page and ">Costs<" in page and "Largest drawdowns" in page
-    assert "Opening range breakout, SYNES" in page and "Synthetic prices with no edge" in page and "Save PNG" in page
+    assert "Opening range breakout, S&amp;P 500 sample" in page and "These prices were made up at random" in page and "Save PNG" in page
     assert "http://" not in page and "https://" not in page and "<script src" not in page       # self-contained
     assert f"{r.metrics()['net']:,.0f}" in page and "polyline" in page
     book = portfolio.combine(results, {"sma_cross": 2})

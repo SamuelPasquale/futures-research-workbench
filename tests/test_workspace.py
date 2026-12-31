@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from futures_workbench import account, data, engine, portfolio, sample, stats, synth, workspace as W
+from futures_workbench import account, data, engine, firms, portfolio, sample, stats, synth, workspace as W
 
 STRATEGY = '''
 from __future__ import annotations
@@ -130,8 +130,8 @@ def test_book_days_adds_sizes_and_is_cautious_about_the_low():
 
 
 def test_rule_sets_from_files(ws):
-    raw = json.loads(account.EXAMPLES["example_50k_eod"].to_json())
-    with pytest.raises(ValueError, match="built-in"):
+    raw = json.loads(firms.RULES["LucidFlex 50K"].to_json())
+    with pytest.raises(ValueError, match="included account"):
         ws.add_rules(raw)
     assert ws.add_rules({**raw, "name": "mine", "as_of": "2026-01-02", "source": "test"}) == "mine"
     assert ws.rules()["mine"].as_of == "2026-01-02"
@@ -190,3 +190,85 @@ def test_files_saved_on_windows(tmp_path, ws):
     with pytest.raises(ValueError, match="UTF-8") as e:
         portfolio.load_trades(str(other))
     assert str(tmp_path) not in str(e.value)
+
+
+def test_a_changed_strategy_replaces_the_old_file_only_when_it_works(ws):
+    ws.add_strategy(STRATEGY, "mine.py")
+    with pytest.raises((ValueError, SyntaxError)):
+        ws.save_strategy(STRATEGY.replace("def orders", "def order_list"), "mine.py")
+    assert Path(ws.path("strategies", "mine.py")).read_text() == STRATEGY and "every_day" in ws.strategies()[0]
+    assert ws.save_strategy(STRATEGY.replace("1380", "690"), "mine.py") == ["every_day"]
+    assert ws.strategies()[0]["every_day"]["cls"]().every == 690
+
+
+def test_notes_keep_ideas_and_the_status_of_a_strategy(ws):
+    ws.save_note("Gap idea", "Idea", "Look at large gaps.")
+    ws.save_note("orb", "Testing", "")
+    assert ws.notes()["Gap idea"]["note"] == "Look at large gaps." and ws.notes()["orb"]["status"] == "Testing"
+    with pytest.raises(ValueError):
+        ws.save_note("orb", "Winning", "")
+    ws.drop_note("Gap idea")
+    assert set(ws.notes()) == {"orb"}
+
+
+def test_day_paths_make_the_low_of_a_portfolio_exact(ws):
+    bars = synth.generate("SYNES", "2022-01-03", "2022-01-28", 7)
+    fn = {}
+    exec(STRATEGY, fn)
+    from futures_workbench import strategies
+    runs = [strategies.run(fn["EveryDay"](every=e, reverse=v), bars) for e, v in ((700, False), (900, True))]
+    frames, paths = {}, {}
+    for i, r in enumerate(runs):
+        d = account.daily_extremes(r)
+        ws.add_result(f"r{i}", d, {"kind": "backtest", "data": "SYNES_1m.csv.gz", "trades": len(r.trades)}, r.trades, paths=account.day_paths(r, bars))
+        frames[f"r{i}"], paths[f"r{i}"] = ws.daily(f"r{i}"), ws.day_paths(f"r{i}")
+    sizes = {"r0": 1, "r1": 2}
+    apart, exact = W.book_days(frames, sizes), W.book_days(frames, sizes, paths)
+    assert all(r["path"] for r in ws.results())
+    assert (exact["low"] >= apart["low"] - 1e-6).all() and (exact["low"] <= np.minimum(exact["net"], 0) + 1e-6).all() and (exact["low"] > apart["low"] + 1).any()
+    assert ws.day_paths("r0")["minutes"] == 5
+    ws.remove("results", "r0")
+    assert not (Path(ws.root) / "results" / "r0.path").exists()
+
+
+def test_trades_and_the_largest_position(ws):
+    day = pd.DataFrame({"net": [10.0, 5.0], "low": [0.0, 0.0], "high": [10.0, 5.0]}, index=pd.to_datetime(["2024-01-02", "2024-01-03"]).date)
+    a = pd.DataFrame({"session": ["2024-01-02", "2024-01-03"], "side": ["long", "short"], "qty": [1, 2], "entry_time": ["2024-01-02 15:00:00", "2024-01-03 15:00:00"],
+                      "exit_time": ["2024-01-02 16:00:00", "2024-01-03 16:00:00"], "net": [10, 5]})
+    b = a.assign(entry_time=["2024-01-02 16:00:00", "2024-01-03 15:30:00"], exit_time=["2024-01-02 17:00:00", None])
+    ws.add_result("big", day, {"kind": "import", "trades": 2}, a)
+    ws.add_result("small", day, {"kind": "import", "trades": 2, "contract": 0.1}, b)
+    rows = ws.trades("small")
+    assert rows[0]["side"] == "long" and rows[1]["exit_time"] is None and rows[1]["net"] == 5
+    # the first day the second trade starts when the first one ends; the second day they overlap
+    assert ws.largest_position([{"key": "big", "size": 1}, {"key": "small", "size": 3}])["most"] == pytest.approx(2.6)
+    assert ws.trades("big")[0]["day"] == "2024-01-02"
+
+
+def test_portfolio_notes_and_a_market_comparison(ws):
+    ws.add_bars(synth.generate("SYNES", "2022-02-28", "2022-03-31", 7), "bars", {})
+    key = ws.add_benchmark("bars.csv.gz")
+    d, bars = ws.daily(key), data.load(ws.datasets()["bars.csv.gz"])
+    jumps = bars.groupby("session")["contract"].first().ne(bars.groupby("session")["contract"].first().shift()).sum() - 1
+    assert jumps == 1 and ws.results()[0]["role"] == "benchmark"
+    whole = (bars["close"].iat[-1] - bars["open"].iat[0]) * engine.INSTRUMENTS["SYNES"].point_value
+    assert d["net"].sum() != pytest.approx(whole, abs=1)                     # the gap between the two contracts is not a profit
+    ws.save_portfolio("p", [{"key": key, "size": 1}], "why")
+    assert ws.portfolios()[0]["note"] == "why"
+    with pytest.raises(ValueError):
+        ws.save_portfolio("p", [{"key": key, "size": 1}], "x" * 5001)
+
+
+def test_pages_of_your_own(ws):
+    folder = Path(ws.root) / "pages" / "my-report"
+    folder.mkdir(parents=True)
+    assert ws.pages() == []
+    (folder / "index.html").write_text("<title>My &amp; report</title>")
+    assert ws.pages() == [{"id": "my-report", "title": "My & report"}]
+    with pytest.raises(ValueError):
+        ws.page_call("my-report", "x", {})
+    (folder / "page.py").write_text("def answer(ws, call, args):\n    return [call, args['n'], len(ws.results())]\n")
+    assert ws.page_call("my-report", "x", {"n": 2}) == ["x", 2, 0]
+    for page, name in (("..", "index.html"), ("my-report", "../notes.json"), ("my-report", "page.py"), ("My", "index.html")):
+        with pytest.raises(ValueError):
+            ws.page_file(page, name)

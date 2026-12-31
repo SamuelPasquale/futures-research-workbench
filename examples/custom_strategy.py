@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass
 import numpy as np
 import pandas as pd
 
-from futures_workbench import account, engine, research, strategies, synth
+from futures_workbench import account, engine, firms, research, strategies, synth
 
 
 @dataclass
@@ -75,8 +75,8 @@ def main(start: str = "2022-01-03", end: str = "2023-12-29", paths: int = 500) -
         print()
         print(research.card_text(card))
 
-        # 3. What would the best variant do to a funded account? (An illustrative rule set, not any firm's.)
-        table = account.size_sweep(account.daily_extremes(result), account.EXAMPLES["example_50k_eod"], sizes=(1, 2, 3), paths=paths)
+        # 3. What would the best variant do to a funded account? (One of the included prop accounts.)
+        table = account.size_sweep(account.daily_extremes(result), firms.RULES["Tradeify Select Flex 50K"], sizes=(1, 2, 3), paths=paths)
         print()
         print(table[["size", "pass_rate", "p_payout", "cash_median", "p_net_loss"]].to_string(index=False, float_format=lambda v: f"{v:,.2f}"))
         return {"honest": honest, "cheat": cheat, "trials": study.n_trials("first_hour"), "card": card, "account": table}

@@ -16,8 +16,9 @@ RULES = [
 ]
 DATA_EXT = (".dbn", ".zst", ".parquet", ".feather", ".h5", ".hdf5", ".ncd", ".nrd", ".sqlite", ".db", ".pkl", ".npz", ".npy")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp")
-FONTS = {"src/futures_workbench/assets/inter-400.woff2", "src/futures_workbench/assets/inter-700.woff2"}      # the tear sheet font, by exact path
+FONTS = {"src/futures_workbench/assets/inter-400.woff2", "src/futures_workbench/assets/inter-700.woff2", "src/futures_workbench/ui/static/archivo.woff2"}      # by exact path
 MAX_BYTES = 300_000
+LARGER = {"docs/demo/index.html": 700_000}      # the demo page holds its sample results; made by `fwb demo`
 SELF = os.path.join("scripts", "scan_private.py")
 
 
@@ -44,8 +45,8 @@ def main():
         size = os.path.getsize(p)
         if (rel.lower().endswith(IMAGE_EXT) or rel in FONTS) and size <= MAX_BYTES:
             continue
-        if size > MAX_BYTES:
-            bad.append((rel, 0, "file over %d bytes (market data?)" % MAX_BYTES, str(size))); continue
+        if size > LARGER.get(rel, MAX_BYTES):
+            bad.append((rel, 0, "file over %d bytes (market data?)" % LARGER.get(rel, MAX_BYTES), str(size))); continue
         try:
             text = open(p, encoding="utf-8").read()
         except UnicodeDecodeError:

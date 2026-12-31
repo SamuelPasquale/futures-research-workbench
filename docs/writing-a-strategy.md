@@ -16,7 +16,8 @@ A complete example is in [`examples/custom_strategy.py`](../examples/custom_stra
 
 ## Loading it in the browser
 
-In `fwb ui`, use **Load a strategy file** on the Library or Backtest page. The constructor parameters become fields in the form, so each
+On the Strategies page of `fwb ui`, select **Upload a file**, or **Write code** to start from a template. **Build from menus** makes a strategy
+without code and saves it in the same format. The constructor parameters become fields in the form, so each
 one needs a default value, and the type of the default (whole number, decimal, text, or true and false) sets the type of the field. The
 file is copied to `strategies/` in the workspace, and changes to that copy are used on the next run.
 

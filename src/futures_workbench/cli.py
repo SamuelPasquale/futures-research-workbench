@@ -6,7 +6,7 @@ import json
 import os
 import sys
 
-from . import __version__, account, data, engine, portfolio, research, strategies, synth, tearsheet
+from . import __version__, account, data, engine, firms, portfolio, research, strategies, synth, tearsheet
 from .strategies import shared
 
 
@@ -146,7 +146,7 @@ def _portfolio(args) -> int:
 
 
 def _account(args) -> int:
-    rules = account.EXAMPLES[args.rules] if args.rules in account.EXAMPLES else account.RuleSet.load(args.rules)
+    rules = firms.RULES[args.rules] if args.rules in firms.RULES else account.RuleSet.load(args.rules)
     if args.show_rules:
         print(rules.to_json())
         return 0
@@ -161,7 +161,11 @@ def _account(args) -> int:
     sizes = [float(x) for x in args.sizes.split(",")]
     print(f"rules: {rules.name} (as of {rules.as_of}; {rules.source})")
     print(f"history: {len(days):,} trading days, {int((days['net'] != 0).sum()):,} with trades; {args.paths:,} resampled paths of {args.months} months, blocks of {args.block} days")
-    table = account.size_sweep(days, rules, sizes, months=args.months, paths=args.paths, block=args.block, seed=args.seed)
+    try:
+        table = account.size_sweep(days, rules, sizes, months=args.months, paths=args.paths, block=args.block, seed=args.seed)
+    except ValueError as e:
+        print(e, file=sys.stderr)
+        return 2
     table.columns = ["size", "pass rate", "days to pass", "funded lost", "P(payout)", "days to 1st payout", "mean cash", "median cash", "10th pct cash", "P(net loss)", "mean fees"]
     print(table.to_string(index=False, na_rep="-", formatters={
         "size": "{:g}".format, "pass rate": "{:.0%}".format, "funded lost": "{:.0%}".format, "P(payout)": "{:.0%}".format, "P(net loss)": "{:.0%}".format,
@@ -253,7 +257,7 @@ def main(argv=None) -> int:
     f.set_defaults(func=_portfolio)
     a = sub.add_parser("account", help="run a trade list through a funded-account rule set at several sizes")
     a.add_argument("--trades", help="trade list: from `fwb backtest --trades`, NinjaTrader, or any CSV with exit time and profit")
-    a.add_argument("--rules", required=True, help=f"a built-in illustrative example ({', '.join(account.EXAMPLES)}) or a JSON file with your firm's rules")
+    a.add_argument("--rules", required=True, help=f"a JSON file, or one of the included accounts: {', '.join(firms.RULES)}")
     a.add_argument("--show-rules", action="store_true", help="print the rule set as JSON (a template for your own file) and stop")
     a.add_argument("--sizes", default="1,2,3,4,5", help="size multipliers to compare (default 1,2,3,4,5)")
     a.add_argument("--months", type=int, default=12)

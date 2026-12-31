@@ -1,6 +1,26 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
+
+- **Design:** The browser pages have a new design, plain names and an explanation of each term. They also work on a phone.
+- **Strategies page:** Make a strategy from menus, write code in the page, upload a file, or keep notes on ideas.
+- **Prop accounts:** The published rules of 29 accounts from six firms replace the illustrative rule sets. The evaluation and the funded account can
+  have different sizes, and the page follows one account day by day.
+- **Several accounts:** A plan with copied accounts can be tested over time, with a limit on own money, a reserve for fees and rules for adding the
+  next account.
+- **Account settings:** Waiting for the largest payout, stopping after the last payout, a daily stop of your own, a lower future profit, and the
+  largest position held at one time compared to the limit of the account.
+- **Lows inside the day:** Backtests save the profit through each day, so the low of a portfolio is measured minute by minute. Results without
+  this detail are added at their separate lows, as before.
+- **Portfolio page:** Comparison to holding the market, notes, export and import, correlation by month, and up to four portfolios side by side.
+- **Library:** Search and status filters for a large number of results.
+- **Pages of your own:** A folder in the workspace can add a page to the menu.
+- **Portfolio search:** Finds the strategies and sizes that suit an account within your limits, and checks them on history that was not searched.
+- **Variations:** Up to 60 versions of a strategy can be tested from the Backtest page.
+- **Live results:** Compares your trades with the range that the backtest makes likely, applies the rules of an account to them, and lists them by day
+  and by strategy.
+- **Rule files:** New fields for payout shares, minimums, changing caps, consistency, reset prices and a loss limit that moves after a payout.
+- **Changed:** The rule sets `example_50k_eod`, `example_50k_static` and `example_100k_intraday` were removed. Use an included account or your own file.
 
 - **Results:** The README shows tear sheets of the four strategies based on published research, from 2010 to 2026.
 - **Documentation:** The README explains where to get your own price data and which files can be loaded.
