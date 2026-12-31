@@ -374,7 +374,7 @@ var FWB = (function () {
 
   return { sum: sum, sharpe: sharpe, cumulative: cumulative, drawdown: drawdown, maxDrawdown: maxDrawdown, windows: windows, book: book, monthly: monthly, summary: summary,
     correlation: correlation, components: components, histogram: histogram, niceStep: niceStep,
-    evaluate: evaluate, funded: funded, paths: paths, simulate: simulate, prepare: prepare, plan: plan, planPath: planPath, combinedLow: combinedLow, replay: replay, expected: expected, search: search, quantile: quantile };
+    evaluate: evaluate, funded: funded, paths: paths, simulate: simulate, prepare: prepare, plan: plan, planPath: planPath, combinedLow: combinedLow, replay: replay, expected: expected, search: search, quantile: quantile, random: random };
 })();
 if (typeof module !== 'undefined') module.exports = FWB;
 
@@ -385,7 +385,7 @@ var DEMO = {"info":{"version":"0.6.0","mode":"demo","workspace":"","datasets":["
 'use strict';
 var info = null, daily = {}, lastRun = null, drawn = [], tested = {};
 var REPO = 'https://github.com/SamuelPasquale/futures-research-workbench';
-var S = { size: {}, name: '', range: 'common', start: '', end: '', mode: 'build', source: 'portfolio', rules: '', fee: {}, evalSize: 1, fundSize: 1, accounts: 1, months: 12, tries: 0, metric: 'mean', from: 0, live: '', against: '', liveSize: 1, compare: null, plan: 'one', ownStop: 0, full: false, stopLast: false, haircut: 0, ownLimit: 1000, most: 3, share: 50, kept: 2, ownAgain: false, refill: false, growMonths: 24, bench: '', benchSize: 1, corr: 'day', liveRules: '', liveDay: '', liveMonth: '', pairs: {} };
+var S = { size: {}, name: '', range: 'common', start: '', end: '', mode: 'build', source: 'portfolio', rules: '', fee: {}, evalSize: 1, fundSize: 1, accounts: 1, months: 12, tries: 0, metric: 'mean', from: 0, live: '', against: '', liveSize: 1, compare: null, plan: 'one', ownStop: 0, full: false, stopLast: false, haircut: 0, ownLimit: 1000, most: 3, share: 50, kept: 2, ownAgain: false, refill: false, growMonths: 24, bench: '', benchSize: 1, corr: 'day', liveRules: '', liveDay: '', liveMonth: '', pairs: {}, recent: 'recent' };
 var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 function $(id) { return document.getElementById(id); }
 
@@ -1099,7 +1099,7 @@ function viewLive(host) {
 }
 
 /* ---- monitor: actual results beside the range that the backtest makes likely, in total and for each strategy */
-var FEWEST = 10;                                                    /* trades before a strategy gets a verdict */
+var FEWEST = 5;                                                    /* trades before a strategy gets a verdict */
 function plainName(s) { return s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
 /* The backtest a traded strategy follows: the one chosen here, the one named by the import, or the one with the same name. */
 function pairOf(name, res) {
@@ -1110,7 +1110,17 @@ function against(net, base) {
   var e = FWB.expected(base, net.length, 1000, 5), cum = FWB.cumulative(net), end = cum[cum.length - 1], band = function (q) { return [0].concat(e.bands.map(function (b) { return b[q]; })); };
   return { end: end, cum: [0].concat(cum), typical: FWB.quantile(e.ends, 0.5), lo: FWB.quantile(e.ends, 0.05), hi: FWB.quantile(e.ends, 0.95), below: e.ends.filter(function (v) { return v < end; }).length / e.ends.length, band: band };
 }
-function rangeChart(dates, a, H, label) { return lines(function () { return { dates: [dates[0]].concat(dates), bands: [{ lo: a.band(0), hi: a.band(4), color: 'var(--ink)', opacity: 0.08 }, { lo: a.band(1), hi: a.band(3), color: 'var(--ink)', opacity: 0.1 }], lines: [{ name: 'Expected', values: a.band(2), color: 'var(--gray)', width: 1.2 }, { name: 'Actual', values: a.cum, color: 'var(--orange)', width: 2.4 }] }; }, H, label); }
+/* The days of a backtest that are used: all of them, or the last two years, when they hold enough. */
+function since(dates) { var last = dates[dates.length - 1]; return S.recent === 'all' ? '' : +last.slice(0, 4) - 2 + last.slice(4); }
+/* The actual trades of one strategy beside random draws of the same number of trades from its backtest. A result without a trade list counts
+   each day with a profit or loss as one trade. */
+function byTrades(nets, d, list, size) {
+  var from = since(d.dates), rows = list.length ? list.map(function (t) { return [t.day, t.net]; }) : d.dates.map(function (t, i) { return [t, d.net[i]]; }).filter(function (x) { return x[1]; }), late = rows.filter(function (x) { return x[0] > from; }), used = (late.length >= 30 ? late : rows).map(function (x) { return x[1] * size; }), n = Math.max(1, nets.length), count = 4000;
+  if (!used.length) return null; var rnd = FWB.random(17), walks = [], i, k; for (k = 0; k < count; k++) { var c = 0, w = new Float64Array(n); for (i = 0; i < n; i++) w[i] = c += used[Math.floor(rnd() * used.length)]; walks.push(w); }
+  var at = function (i) { return walks.map(function (w) { return w[i]; }).sort(function (a, b) { return a - b; }); }, ends = at(n - 1), end = total(nets), bands = []; for (i = 0; i < n; i++) { var row = i === n - 1 ? ends : at(i); bands.push([0.05, 0.25, 0.5, 0.75, 0.95].map(function (q) { return FWB.quantile(row, q); })); }
+  return { end: end, cum: [0].concat(FWB.cumulative(nets)), typical: FWB.quantile(ends, 0.5), lo: FWB.quantile(ends, 0.05), hi: FWB.quantile(ends, 0.95), below: ends.filter(function (v) { return v < end; }).length / count, band: function (q) { return [0].concat(bands.map(function (b) { return b[q]; })); } };
+}
+function rangeChart(dates, a, H, label) { return lines(function () { return { dates: dates && [dates[0]].concat(dates), labels: dates ? null : a.cum.map(function (_, i) { return i ? 'Trade ' + i : 'Start'; }), bands: [{ lo: a.band(0), hi: a.band(4), color: 'var(--ink)', opacity: 0.08 }, { lo: a.band(1), hi: a.band(3), color: 'var(--ink)', opacity: 0.1 }], lines: [{ name: 'Expected', values: a.band(2), color: 'var(--gray)', width: 1.2 }, { name: 'Actual', values: a.cum, color: 'var(--orange)', width: 2.4 }] }; }, H, label); }
 function viewMonitor(host) {
   var top = head('Monitor', 'The actual results are compared to the backtest, in total and for each strategy. The comparison shows whether a strategy is performing as expected or whether something has changed.'), out = el('div'), each = el('div'), books = info.portfolios.map(function (p) { return ['p:' + p.name, p.name]; }), own = (info.pages || []).filter(function (p) { return p.id === 'monitor'; })[0]; trackedResults();
   if (info.results.length < 2) return noTrades(host, top);
@@ -1118,9 +1128,9 @@ function viewMonitor(host) {
   function target() { if (!have(S.against)) { var t = result(S.live).tracks; S.against = have(t) ? t : (info.results.filter(function (r) { return r.key !== S.live && component(r); })[0] || info.results.filter(function (r) { return r.key !== S.live; })[0]).key; } return S.against; }
   function draw() {
     var to = target(), key = S.live, book = to.slice(0, 2) === 'p:' && info.portfolios.filter(function (p) { return p.name === to.slice(2); })[0], items = book ? book.items : [{ key: to, size: 1 }]; keep();
-    Promise.all([getDaily(key), book ? bookOf(items, true).then(function (b) { return b.total; }) : getDaily(to).then(function (d) { return d.net; }), getTrades(key)]).then(function (x) {
+    Promise.all([getDaily(key), book ? bookOf(items, true).then(function (b) { return { dates: b.dates, net: b.total }; }) : getDaily(to), getTrades(key)]).then(function (x) {
       if (key !== S.live || to !== S.against) return; var d = actualDays(x[0]); if (d.net.length < 2 || !d.net.some(Boolean)) { put(each); return put(out, note('There are no trades in the actual results.')); }
-      var a = against(d.net, x[1].map(function (v) { return v * S.liveSize; }));
+      var from = since(x[1].dates), base = x[1].net.filter(function (_, i) { return x[1].dates[i] > from; }), a = against(d.net, (base.length >= 120 ? base : x[1].net).map(function (v) { return v * S.liveSize; }));
       put(out, figs([['Actual profit', money(a.end), 'in ' + many(d.net.length, 'trading day'), a.end < 0], ['Expected', money(a.typical), 'typical for the backtest in the same time'], ['Largest decline', money(-FWB.maxDrawdown(d.net))], ['Better than', pct(a.below), 'of the simulated results', a.below < 0.05]]),
         el('p', { style: 'margin-top:22px;max-width:66ch' }, a.below < 0.05 ? 'The results are worse than 95% of the outcomes expected from the backtest. The trades should be compared to the backtest before the strategy continues.' : a.below > 0.95 ? 'The results are better than 95% of the outcomes expected from the backtest. The market may have changed since the backtest.' : 'The results are within the range expected from the backtest.'), el('p', { class: 'note' }, 'The actual trades cover ' + longDate(d.dates[0]) + ' to ' + longDate(d.dates[d.dates.length - 1]) + '. They are compared to 1,000 simulations of the same length, which use five-day blocks of the backtest in a random order.'),
         rangeChart(d.dates, a, 420, 'Actual results and the range expected from the backtest'), legend([['Actual', 'var(--orange)', '3px'], ['Expected', 'var(--gray)'], ['Expected range, 9 in 10', 'color-mix(in srgb,var(--ink) 22%,transparent)', '10px']]));
@@ -1128,20 +1138,20 @@ function viewMonitor(host) {
     }).catch(fail);
   }
   function strategies(d, list, items, key) {
-    var res = result(key), at = {}, by = {}; d.dates.forEach(function (t, i) { at[t] = i; }); list.forEach(function (t) { if (!t.strategy) return; var b = by[t.strategy] = by[t.strategy] || { name: t.strategy, n: 0, net: d.dates.map(function () { return 0; }) }; b.n++; if (at[t.day] != null) b.net[at[t.day]] += t.net; });
+    var res = result(key), by = {}; list.forEach(function (t) { if (!t.strategy) return; var b = by[t.strategy] = by[t.strategy] || { name: t.strategy, nets: [] }; b.nets.push(t.net); });
     var rows = Object.keys(by).map(function (k) { by[k].pair = pairOf(k, res); return by[k]; }); if (!rows.length) return put(each, part('Strategies', 'The list of actual trades does not name the strategy of each trade, so only the total can be compared.'));
-    items.forEach(function (i) { if (i.key !== S.against && !rows.some(function (r) { return r.pair === i.key; })) rows.push({ name: i.key, n: 0, net: d.dates.map(function () { return 0; }), pair: i.key, quiet: true }); });
-    Promise.all(rows.map(function (r) { return r.pair ? getDaily(r.pair) : null; })).then(function (base) {
-      if (key !== S.live) return; rows.forEach(function (r, i) { if (!base[i]) return; var item = items.filter(function (x) { return x.key === r.pair; })[0], size = (item ? item.size : 1) * S.liveSize, b = result(r.pair); r.a = against(r.net, base[i].net.map(function (v) { return v * size; })); r.trades = b.trades / b.sessions * d.net.length; r.size = size; });
-      var state = function (r) { return !r.a ? 'No backtest selected' : r.quiet ? 'No trades yet' : r.n < FEWEST ? 'Too few trades' : r.a.below < 0.05 ? 'Below the range' : r.a.below > 0.95 ? 'Above the range' : 'Within the range'; }, bad = function (r) { return state(r) === 'Below the range'; };
-      rows.sort(function (x, y) { return bad(y) - bad(x) || total(y.net) - total(x.net); }); var usual = function (v) { return v == null || !isFinite(v) ? '\u2013' : v < 1 ? 'under 1' : 'about ' + Math.round(v); };
-      put(each, part('Strategies', 'Each strategy is compared to its own backtest over the same number of days. The range holds 9 of 10 simulated results. A strategy is judged after ' + FEWEST + ' trades, because fewer say little. With several strategies, one of them can leave its range by chance alone.',
-        table(['Strategy', '~Status', 'Trades', 'Usual trades', 'Profit', 'Expected', 'Range', 'Better than'], rows.map(function (r) { var a = r.a; return [r.name, el('span', { class: 'tag' + (bad(r) ? ' bad' : ''), style: 'white-space:nowrap', text: state(r) }), String(r.n), a ? usual(r.trades) : '\u2013', signed(total(r.net)), a ? money(a.typical) : '\u2013', a ? money(a.lo) + ' to ' + money(a.hi) : '\u2013', a && !r.quiet ? pct(a.below) : '\u2013']; })),
-        el('div', { class: 'pick wide' }, rows.map(function (r) { return el('div', {}, el('h3', { text: r.name }), el('p', { class: 'hint' + (bad(r) ? ' bad' : ''), text: state(r) + (r.a ? ', at ' + times(+r.size.toFixed(2)) + ' the size of the backtest' : '') }), r.a ? rangeChart(d.dates, r.a, 200, r.name + ', actual results and expected range') : null,
+    items.forEach(function (i) { if (i.key !== S.against && !rows.some(function (r) { return r.pair === i.key; })) rows.push({ name: i.key, nets: [], pair: i.key, quiet: true }); });
+    Promise.all(rows.map(function (r) { return r.pair ? Promise.all([getDaily(r.pair), getTrades(r.pair)]) : null; })).then(function (base) {
+      if (key !== S.live) return; rows.forEach(function (r, i) { if (!base[i]) return; var item = items.filter(function (x) { return x.key === r.pair; })[0], size = (item ? item.size : 1) * S.liveSize, days = base[i][0], from = since(days.dates), span = days.dates.filter(function (t) { return t > from; }).length, made = base[i][1].length ? base[i][1].filter(function (t) { return t.day > from; }).length : days.net.filter(function (v, k) { return v && days.dates[k] > from; }).length; r.a = byTrades(r.nets, days, base[i][1], size); r.trades = made / span * d.net.length; r.size = size; });
+      var state = function (r) { return !r.a ? 'No backtest selected' : r.quiet ? 'No trades yet' : r.nets.length < FEWEST ? 'Too few trades' : r.a.below < 0.05 ? 'Below the range' : r.a.below > 0.95 ? 'Above the range' : 'Within the range'; }, bad = function (r) { return state(r) === 'Below the range'; };
+      rows.sort(function (x, y) { return bad(y) - bad(x) || total(y.nets) - total(x.nets); }); var usual = function (v) { return v == null || !isFinite(v) ? '\u2013' : v < 1 ? 'under 1' : 'about ' + Math.round(v); };
+      put(each, part('Strategies', 'Each strategy is compared to 4,000 random draws of the same number of trades from its own backtest. The range holds 9 of 10 of these draws. A strategy is judged after ' + FEWEST + ' trades. A result below the range is a reason to review the trades and not proof that the strategy has stopped working, because one of several strategies can leave its range by chance alone.',
+        table(['Strategy', '~Status', 'Trades', 'Usual trades', 'Profit', 'Expected', 'Range', 'Better than'], rows.map(function (r) { var a = r.a; return [r.name, el('span', { class: 'tag' + (bad(r) ? ' bad' : ''), style: 'white-space:nowrap', text: state(r) }), String(r.nets.length), a ? usual(r.trades) : '\u2013', signed(total(r.nets)), a ? money(a.typical) : '\u2013', a ? money(a.lo) + ' to ' + money(a.hi) : '\u2013', a && !r.quiet ? pct(a.below) : '\u2013']; })),
+        el('div', { class: 'pick wide' }, rows.map(function (r) { return el('div', {}, el('h3', { text: r.name }), el('p', { class: 'hint' + (bad(r) ? ' bad' : ''), text: state(r) + (r.a ? ', at ' + times(+r.size.toFixed(2)) + ' the size of the backtest' : '') }), r.a && !r.quiet ? rangeChart(null, r.a, 200, r.name + ', actual results and expected range') : null,
           r.quiet ? null : select([['', 'Select a backtest']].concat(grouped(info.results.filter(function (x) { return component(x) && x.key !== key; }))), r.pair, function (v) { (S.pairs[key] = S.pairs[key] || {})[r.name] = v; keep(); strategies(d, list, items, key); }, 'Backtest of ' + r.name)); })))); paint();
     }).catch(fail);
   }
-  var opts = grouped(info.results); put(host, top, el('div', { class: 'split' }, el('div', { class: 'controls' }, pickActual(function () { show(); }), group('Backtest to compare to', select(books.length ? [{ label: 'Portfolios', options: books }].concat(opts[0] && opts[0].options ? opts : [{ label: 'Results', options: opts }]) : opts, target(), function (v) { S.against = v; draw(); }, 'Backtest'), slider('Traded size', { min: 0.5, max: 10, step: 0.5, value: S.liveSize, help: function (v) { return v === 1 ? 'The backtest is used at its own size.' : 'The backtest is multiplied by ' + v + ' to match the size of the actual trades.'; } }, function (v) { S.liveSize = v; draw(); }))), out), each, own && el('div', { class: 'part' }, ownFrame(own, true))); draw();
+  var opts = grouped(info.results); put(host, top, el('div', { class: 'split' }, el('div', { class: 'controls' }, pickActual(function () { show(); }), group('Backtest to compare to', select(books.length ? [{ label: 'Portfolios', options: books }].concat(opts[0] && opts[0].options ? opts : [{ label: 'Results', options: opts }]) : opts, target(), function (v) { S.against = v; draw(); }, 'Backtest'), slider('Traded size', { min: 0.5, max: 10, step: 0.5, value: S.liveSize, help: function (v) { return v === 1 ? 'The backtest is used at its own size.' : 'The backtest is multiplied by ' + v + ' to match the size of the actual trades.'; } }, function (v) { S.liveSize = v; draw(); })), group('Part of the backtest', select([['recent', 'Last two years'], ['all', 'All of it']], S.recent, function (v) { S.recent = v; draw(); }, 'Part of the backtest'), note('Recent years are closer to the present size of price moves. All of the backtest is used where the last two years have too few trades.'))), out), each, own && el('div', { class: 'part' }, ownFrame(own, true))); draw();
 }
 
 /* ---- library */

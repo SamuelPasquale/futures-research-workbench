@@ -291,6 +291,6 @@ var FWB = (function () {
 
   return { sum: sum, sharpe: sharpe, cumulative: cumulative, drawdown: drawdown, maxDrawdown: maxDrawdown, windows: windows, book: book, monthly: monthly, summary: summary,
     correlation: correlation, components: components, histogram: histogram, niceStep: niceStep,
-    evaluate: evaluate, funded: funded, paths: paths, simulate: simulate, prepare: prepare, plan: plan, planPath: planPath, combinedLow: combinedLow, replay: replay, expected: expected, search: search, quantile: quantile };
+    evaluate: evaluate, funded: funded, paths: paths, simulate: simulate, prepare: prepare, plan: plan, planPath: planPath, combinedLow: combinedLow, replay: replay, expected: expected, search: search, quantile: quantile, random: random };
 })();
 if (typeof module !== 'undefined') module.exports = FWB;

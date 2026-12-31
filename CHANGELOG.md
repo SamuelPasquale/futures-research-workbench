@@ -5,7 +5,7 @@
 - **Live results:** The page now shows a calendar with the profit of every day and week, the trades of a selected day, a table of months, the balance of the
   account beside its loss limit, and the progress toward each rule of the account. Fills that belong to one entry count as one trade.
 - **Monitor page:** The comparison to the backtest has its own page. It covers the whole account and each strategy, with a chart, the usual number of trades and
-  a status for each. A page of your own in the folder `monitor` is shown on the same page.
+  a status for each. The last two years of the backtest or all of it can be used. A page of your own in the folder `monitor` is shown on the same page.
 
 ## 0.5.2
 
