@@ -1,7 +1,9 @@
 # Changelog
 
-## 0.5.1
+## 0.5.2
 
+- **Tear sheets:** The sheets keep their layout and colors, and now have the typeface and finish of the browser pages. Table labels are written out in
+  full.
 - **Explanations:** Every number, limit and setting now says what it measures, over what period and what it assumes. A sentence below each slider changes
   with its value.
 - **Length and failures:** The length of an account test and the number of evaluations that may be bought can be selected on the Prop accounts page, in

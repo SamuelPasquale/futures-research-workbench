@@ -1,2 +1,2 @@
 """futures-workbench: a local research workbench for systematic futures strategies."""
-__version__ = "0.5.1"
+__version__ = "0.5.2"
