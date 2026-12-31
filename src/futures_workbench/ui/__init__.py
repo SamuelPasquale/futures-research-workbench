@@ -438,7 +438,7 @@ class Workbench:
                         self.ws.add_result(name, frame, {"kind": "sample", "source": sample.NOTE, "trades": trades, "intraday": True})
                 name, frame, trades, follows = sample.live()
                 if name not in have:
-                    self.ws.add_result(name, frame, {"kind": "import", "source": "made-up sample data", "trades": trades, "intraday": True, "role": "live", "tracks": follows})
+                    self.ws.add_result(name, frame, {"kind": "import", "source": "made-up sample data", "trades": len(trades), "intraday": True, "role": "live", "tracks": follows}, trades)
                 if not any(p["name"] == "Sample portfolio" for p in self.ws.portfolios()):
                     self.ws.save_portfolio("Sample portfolio", [{"key": k, "size": 1} for k in sample.SPECS])
                     self.ws.save_portfolio("Sample portfolio, three strategies", [{"key": "Sample trend", "size": 1}, {"key": "Sample reversal", "size": 2}, {"key": "Sample overnight", "size": 2}])
@@ -596,9 +596,10 @@ def build_demo(out_dir: str, start: str = "2022-01-03", end: str = "2023-12-29",
             d = _days_json(bench.ws.daily(r["key"]))
             # whole dollars are enough for the extremes, which are only compared to the limits of an account
             daily[r["key"]] = {"dates": d["dates"], "net": d["net"], "low": [int(v) for v in d["low"]], "high": [int(v) for v in d["high"]]}
+        trades = {r["key"]: bench.ws.trades(r["key"]) for r in bench.ws.results() if r.get("role") == "live"}
         info = bench.info()
         info.update({"mode": "demo", "ledger": "demo", "workspace": ""})
-        demo = {"info": info, "runs": runs, "ledger": bench.ledger(), "daily": daily, "sweeps": sweeps, "sources": sources, "sheets": {**backtests, **{k: v[0] for k, v in sheets.items()}},
+        demo = {"info": info, "runs": runs, "ledger": bench.ledger(), "daily": daily, "trades": trades, "sweeps": sweeps, "sources": sources, "sheets": {**backtests, **{k: v[0] for k, v in sheets.items()}},
                 "note": f"The bars are SYNTHETIC ({start} to {end}, seed {seed}) and the sample results are random trades with a profit built in. "
                         "Nothing here is market data or the result of a real strategy."}
     for name, text in sheets.values():

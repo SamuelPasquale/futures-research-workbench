@@ -12,7 +12,8 @@ workspace/
 ```
 
 The name of the folder can have lower case letters, digits and hyphens. The page appears in the menu after the application is reloaded. Other files
-in the folder, such as `style.css` or `script.js`, can be used by the page.
+in the folder, such as `style.css` or `script.js`, can be used by the page. A page in the folder `monitor` is not added to the menu. It is shown at the
+end of the Monitor page.
 
 ## The Python part
 

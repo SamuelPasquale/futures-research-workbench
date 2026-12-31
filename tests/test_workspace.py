@@ -272,3 +272,14 @@ def test_pages_of_your_own(ws):
     for page, name in (("..", "index.html"), ("my-report", "../notes.json"), ("my-report", "page.py"), ("My", "index.html")):
         with pytest.raises(ValueError):
             ws.page_file(page, name)
+
+
+def test_the_sample_of_actual_trades_adds_up_to_its_days(tmp_path):
+    name, frame, trades, follows = sample.live()
+    ws = W.Workspace(str(tmp_path))
+    ws.add_result(name, frame, {"kind": "import", "source": "made up", "trades": len(trades), "role": "live", "tracks": follows}, trades)
+    by_day = {}
+    for t in ws.trades(name):
+        by_day[t["day"]] = by_day.get(t["day"], 0.0) + t["net"]
+    assert {str(d): round(v, 2) for d, v in frame["net"].items() if v} == {d: round(v, 2) for d, v in by_day.items() if round(v, 2)}
+    assert {t["strategy"] for t in ws.trades(name)} == set(sample.SPECS) and follows == "p:Sample portfolio"

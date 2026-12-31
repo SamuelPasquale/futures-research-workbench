@@ -24,8 +24,9 @@ I designed the software to run on a personal computer, where all data and strate
 - **Portfolio search:** For a selected account, the application searches for the strategies and sizes with the highest average amount
   remaining after fees, within limits on the chance of losing money and the time to the first payout. Part of the history is excluded from the search and
   used to check the result.
-- **Live results:** The trades that were actually made can be compared to the range expected from the backtest. The page also shows how close the
-  account is to its target and to its loss limit.
+- **Live results:** The trades that were actually made are shown in a calendar with the profit of every day, week and month. The page also shows how
+  close the account is to its target and to its loss limit.
+- **Monitor:** The actual results can be compared to the range expected from the backtest, in total and for each strategy.
 - **Performance reports:** Any strategy, trade list or portfolio can be saved as a tear sheet, a single HTML file that opens without the software.
 
 The same features are available as commands and as a Python package.
@@ -549,8 +550,9 @@ fwb ui    # opens http://127.0.0.1:8765/
   compared to holding the market, have notes, and can be exported to a file.
 - **Prop accounts:** Runs the portfolio or a single result through the rules of an account, compares evaluation and funded sizes, and follows one
   account day by day through your own history. **Several accounts over time** tests a plan that adds copied accounts from the payouts.
-- **Live results:** Compares the trades you made with the range that the backtest makes likely, checks them against the rules of an account, and
-  lists them by day and by strategy.
+- **Live results:** Shows the trades you made in a calendar, with the trades of each day, totals by month and by strategy, and the progress of the
+  account under its rules.
+- **Monitor:** Compares those trades with the range that the backtest makes likely, for the whole account and for each strategy.
 - **Library:** Loads price data (CSV, NinjaTrader, Databento) and trade lists. Each file is checked before it is added. The page
   also lists every backtest that was run, because the number of attempts is part of judging a result.
 
