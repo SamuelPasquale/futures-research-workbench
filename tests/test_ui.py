@@ -208,7 +208,7 @@ def test_server_answers_this_page_only(bench):
 def test_demo_is_static_synthetic_and_self_contained(tmp_path):
     files = ui.build_demo(str(tmp_path), start="2022-01-03", end="2022-02-28", paths=5)
     assert "index.html" in files and len(files) == 23     # the page, 14 backtests, 6 sample results, 2 portfolios
-    assert all("These prices were made up at random" in (tmp_path / f).read_text(encoding="utf-8") for f in files if f.endswith(("_SYNES.html", "_SYNNQ.html")))
+    assert all("These prices were randomly generated" in (tmp_path / f).read_text(encoding="utf-8") for f in files if f.endswith(("_SYNES.html", "_SYNNQ.html")))
     page = (tmp_path / "index.html").read_text()
     assert "simulated sample data" in page and '"mode":"demo"' in page and str(tmp_path) not in page
     assert '"trades":{"Actual trades (sample)":[{"day":"2025-01-02"' in page and 'href="#monitor"' in page     # the calendar and the Monitor page need the trade list

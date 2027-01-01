@@ -20,7 +20,7 @@ The published rules of 29 accounts are included and can be used by name. They we
 
 Firms change their rules often, and the details have a large effect on the result, including when the trailing limit stops, whether the
 daily limit ends the account or only the day, and what counts as a winning day. Check the firm's page before relying on a result. In the browser,
-**Change these rules** on the Prop accounts page makes a copy that you can edit. On the command line, start from an included account:
+**Change these rules** on the Prop accounts page creates a copy that can be edited. On the command line, start from an included account:
 
 ```bash
 fwb account --rules "LucidFlex 50K" --show-rules > my_firm.json
@@ -82,7 +82,7 @@ Missing fields use their default. Unknown fields cause an error, so that a typo 
 - `static`: the limit stays at `account_size - max_drawdown`.
 - `trailing_eod`: at the end of each day, the limit moves up to the highest closing balance minus `max_drawdown`.
 - `trailing_intraday`: the limit follows the highest open equity reached during the day. If the order of the high and low
-  is unknown, the high is assumed to come first, which is the worse case.
+  is unknown, the high is assumed to come first, which is the conservative assumption.
 - `drawdown_lock`: a trailing limit stops moving up at `account_size + drawdown_lock`. If this is `null`, it never stops.
 
 The account is lost when the lowest point of the day reaches the limit. Intraday lows are calculated from the worst open loss of each trade
@@ -91,8 +91,8 @@ include these lows, which understates the effect of intraday rules.
 
 ## What the simulation assumes
 
-- Future results are resampled in blocks of consecutive days from the strategy's own history. This preserves short runs of good and bad days,
-  but assumes that the future will be similar to the backtest.
+- Future results are resampled in blocks of consecutive days from the strategy's own history. This preserves short-term dependence between days,
+  but assumes that future performance will resemble the backtest.
 - After a failed evaluation, a new one is bought the next day. After a funded account is lost, the process starts over with a new evaluation.
 - Payouts are taken as soon as the rules allow, but never so large that the balance would be at the loss limit.
 - News rules, position size and holding time rules, scaling plans, taxes, and anything a firm decides case by case are not modeled.

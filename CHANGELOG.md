@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.1
+
+- **Text:** The application, the README and the guides use standard terms such as maximum drawdown, correlation, probability, lookahead bias and
+  out-of-sample. No calculation has changed.
+
 ## 0.6.0
 
 - **Live results:** The page now shows a calendar with the profit of every day and week, the trades of a selected day, a table of months, the balance of the
