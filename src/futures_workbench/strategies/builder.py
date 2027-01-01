@@ -195,7 +195,7 @@ def source(s: BuiltStrategy) -> str:
     cls = cls if cls[0].isalpha() else "S" + cls
     # json.dumps writes any text as one quoted literal, which Python reads the same way
     lines = [f"    {k}: {type(v).__name__} = {json.dumps(v)}" for k, v in {**s.params, "name": s.name}.items()]
-    return ('"""Made on the Strategies page. Change the values here, or replace `orders` with your own rules."""\n'
+    return ('"""Made on the Strategies page. Change the values here, or replace `orders` with other logic."""\n'
             "from dataclasses import dataclass\n\nfrom futures_workbench.strategies.builder import BuiltStrategy\n\n\n"
             f"@dataclass\nclass {cls}(BuiltStrategy):\n    " + json.dumps(describe(s)) + "\n" + "\n".join(lines)
             + "\n\n    def orders(self, bars):\n        return super().orders(bars)\n")

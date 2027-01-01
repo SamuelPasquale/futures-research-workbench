@@ -1,40 +1,41 @@
 # futures-research-workbench
 
-The Futures Research Workbench is an open source application that tests futures trading strategies on historical market data. It measures what a
-strategy would have made or lost, checks whether the result is reliable, and estimates how the strategy would perform in a prop firm account.
+The Futures Research Workbench is an open source application for backtesting and validating futures trading strategies. It measures historical
+performance, evaluates whether the results are statistically reliable, and estimates how a strategy would perform in a prop firm account.
 I designed the software to run on a personal computer, where all data and strategies remain private.
 
 ![The portfolio page, with sample results](docs/ui_portfolio.png)
 
 ## Features
 
-- **Strategy testing:** The application follows the rules of a strategy through historical prices, deducts trading costs, and records every
-  trade. Sample prices, three textbook examples and four strategies based on published research are included.
-- **Strategy development:** A strategy can be built from menus, written in Python or uploaded as a file. Many versions can be tested at once to
-  determine whether the result depends on one exact setting.
-- **Validation:** Every version tested is counted, and the statistics are adjusted to account for it. The application also checks for errors that
-  would allow a strategy to use future prices, and can set aside a final period of data to be used once at the end.
-- **Portfolio construction:** Backtests and trade lists from NinjaTrader or other programs can be combined and tested as one portfolio. Each
+- **Strategy testing:** The application runs a strategy on historical data, deducts commissions and slippage, and records every trade. Sample
+  prices, three textbook examples and four strategies based on published research are included.
+- **Strategy development:** A strategy can be assembled from menus, written in Python or uploaded as a file. Many variations can be tested at
+  once to determine whether the result depends on one exact setting.
+- **Validation:** The application records the number of variations tested and adjusts the performance statistics accordingly. It also tests for
+  lookahead bias, which occurs when a strategy uses information that would not have been available at the time, and can reserve a final period of data
+  for one out-of-sample test.
+- **Portfolio construction:** Backtests and trade lists from NinjaTrader or other programs can be combined and evaluated as one portfolio. Each
   figure is updated as the size of a strategy is changed.
-- **Prop firm account simulation:** A strategy or portfolio is simulated under the rules of an account many times. The results include the chance
-  of passing the evaluation, the chance of receiving a payout, the time that both take, and the amount remaining after fees. The published
+- **Prop firm account simulation:** A strategy or portfolio is simulated many times under the published rules of an account. The results include the
+  probability of passing the evaluation, the probability of receiving a payout, the time that both take, and the amount remaining after fees. The published
   rules of 29 accounts from six firms are included, and others can be entered.
 - **Several accounts:** A plan can add copied accounts over time. The application estimates how much of the trader's own money is needed, how much
   each payout adds to a reserve for fees, and whether another account is worth its cost.
 - **Portfolio search:** For a selected account, the application searches for the strategies and sizes with the highest average amount
-  remaining after fees, within limits on the chance of losing money and the time to the first payout. Part of the history is excluded from the search and
-  used to check the result.
-- **Live results:** The trades that were actually made are shown in a calendar with the profit of every day, week and month. The page also shows how
-  close the account is to its target and to its loss limit.
-- **Monitor:** The actual results can be compared to the range expected from the backtest, in total and for each strategy.
+  remaining after fees, within limits on the probability of a net loss and the time to the first payout. Part of the history is excluded from the search and
+  reserved for out-of-sample validation.
+- **Live results:** Actual trades can be imported and displayed in a calendar with the profit of each day, week and month. The page also tracks the
+  distance of the account from its profit target and its maximum loss.
+- **Monitor:** The actual results are compared with the range expected from the backtest, for the whole account and for each strategy.
 - **Performance reports:** Any strategy, trade list or portfolio can be saved as a tear sheet, a single HTML file that opens without the software.
 
 The same features are available as commands and as a Python package.
 
-**[Demo on sample data](https://samuelpasquale.github.io/demo/)** · [Writing a strategy](docs/writing-a-strategy.md) · [Rule sets](docs/rule-sets.md) · [Changelog](CHANGELOG.md)
+**[Demo on sample data](https://sampasquale.com/demo/)** · [Writing a strategy](docs/writing-a-strategy.md) · [Rule sets](docs/rule-sets.md) · [Changelog](CHANGELOG.md)
 
-> **Status: 0.6.** All features described below are working and tested. Review the fill rules before relying on a result, and
-> compare it to a tool you already trust.
+> **Status: 0.6.** All features described below are working and tested. Review the fill assumptions before relying on a result, and
+> compare it with an established tool.
 
 ## Install
 
@@ -60,12 +61,12 @@ Optional extras include `[parquet]` for Parquet bar tables and `[databento]` for
 fwb ui    # opens http://127.0.0.1:8765/ in your browser
 ```
 
-1. **Look around:** On the Portfolio page, select **Use sample results** to load made-up results and a portfolio of them. Change the
+1. **Look around:** On the Portfolio page, select **Use sample results** to load simulated results and a portfolio of them. Change the
    sizes, then open the performance report.
-2. **Make a strategy:** On the Strategies page, select **Build from menus**, or **Upload a file** if you already have one.
+2. **Create a strategy:** On the Strategies page, select **Build from menus**, or **Upload a file** if you already have one.
    [Writing a strategy](docs/writing-a-strategy.md) explains the format of a strategy file, which is a short Python class.
-3. **Run a backtest:** On the Backtest page, select your strategy and price data. **Make sample prices** creates two years of
-   random prices if you do not have your own. Save the result to use it in a portfolio.
+3. **Run a backtest:** On the Backtest page, select your strategy and price data. **Make sample prices** generates two years of
+   random prices when no other data is available. Save the result to use it in a portfolio.
 4. **Test it in an account:** On the Prop accounts page, select a firm and an account size. To have the software choose the strategies
    and sizes, use **Find one for an account** on the Portfolio page.
 
@@ -91,11 +92,11 @@ error in the workbench.
 | Part | What it does | Command |
 |---|---|---|
 | Data | Generates synthetic bars, imports bars you already have, handles rolls and checks the data for problems | `fwb synth`, `fwb import`, `fwb check` |
-| Engine | Turns orders into trades using one set of fill rules and costs, and tests a strategy for lookahead | `fwb backtest` |
+| Engine | Converts orders to trades under one set of fill and cost assumptions, and tests a strategy for lookahead bias | `fwb backtest` |
 | Overfitting checks | Logs every trial, keeps a holdout period separate, and calculates the deflated Sharpe, PBO and other statistics | `fwb sweep`, `fwb ledger` |
 | Portfolio | Combines trade lists, calculates correlations and writes HTML tear sheets | `fwb portfolio` |
-| Prop account | Simulates the evaluation and funded stages at different position sizes, using included accounts or your own rules | `fwb account` |
-| Browser UI | Loads files, makes strategies, runs backtests, builds portfolios and simulates accounts from a local web page, and can write a static demo | `fwb ui`, `fwb demo` |
+| Prop account | Simulates the evaluation and funded stages at different position sizes, using the included accounts or custom account rules | `fwb account` |
+| Browser UI | Loads files, creates strategies, runs backtests, builds portfolios and simulates accounts from a local web page, and can write a static demo | `fwb ui`, `fwb demo` |
 
 ## Guide
 
@@ -157,7 +158,7 @@ The workbench needs 1-minute price bars. None are included, because most data li
 | [FirstRate Data](https://firstratedata.com/) | Futures, stocks and ETFs | Paid, with two-week samples | 1-minute files, in US Eastern time and stamped at the start of the bar |
 | [HF Data Library](https://hfdatalibrary.com/) | US stocks and ETFs from March 2022, regular hours only | Free with an account, for academic and educational research | 1-minute CSV files, in US Eastern time |
 
-Check the provider's current price and its rules on sharing the data, which can also cover results calculated from it.
+Check the provider's current price and its license terms on sharing the data, which can also cover results calculated from it.
 
 #### File types
 
@@ -213,7 +214,7 @@ the difference or the ratio. An `adjustment` column is kept so that fills can us
 
 A download command for vendor data and holiday calendars for the session checks are not included yet.
 
-### Backtest with one set of fill rules
+### Backtest with one set of fill assumptions
 
 ```bash
 fwb backtest --data data/synthetic/SYNES_1m.csv.gz --strategy orb --check-causal
@@ -240,7 +241,7 @@ costs: 2 per side, 1 tick(s) on market and stop-entry fills, 1 on stop exits
 This is an opening range breakout on two years of synthetic data. The gross profit is noise, which costs turn into a small loss, as expected on random data.
 
 Strategies only generate **orders**. A single simulator converts all orders to trades, so every strategy is measured under the same
-assumptions. The main rules are below, and the full version is in [`engine.py`](src/futures_workbench/engine.py):
+assumptions. The main assumptions are below, and the full version is in [`engine.py`](src/futures_workbench/engine.py):
 
 - An order placed on a bar becomes active on the next bar, so nothing can fill on the bar that produced the signal.
 - Market and stop entries pay slippage. A stop fills at its price, or at the open if the bar opens past it.
@@ -304,9 +305,9 @@ lookahead errors, but not all of them.
 
 These are a few of the many strategies I have researched and tested. All four were profitable after costs in my own backtests on NQ
 from 2010 to 2026, but they did not meet the stricter requirements for my own portfolio, so I am sharing them here. Each one is my
-implementation of a strategy from a trading book or paper. The full rules are in [`shared.py`](src/futures_workbench/strategies/shared.py), and every setting can be changed.
+implementation of a strategy from a trading book or paper. The complete logic is in [`shared.py`](src/futures_workbench/strategies/shared.py), and every setting can be changed.
 
-| Name | Market | Rules |
+| Name | Market | Logic |
 |---|---|---|
 | `raschke_80_20` | NQ, MNQ | After a wide day that opens at one end of its range and closes at the other, fades a failed break of that day's low or high the next morning |
 | `noise_area_momentum` | NQ, MNQ | Every 30 minutes, joins a move from the open that is larger than normal for that time of day, and leaves when price returns |
@@ -318,10 +319,10 @@ They include $2.25 per side in fees and slippage of 1 tick on entries and timed 
 
 | Strategy | Trades | Net | Sharpe | Profit factor | Max drawdown | Tear sheet |
 |---|---|---|---|---|---|---|
-| `volatility_breakout` | 3,071 | $337,410 | 0.84 | 1.25 | $46,171 | [View](https://samuelpasquale.github.io/sheets/volatility_breakout.html) |
-| `noise_area_momentum` | 3,890 | $226,630 | 0.69 | 1.20 | $37,404 | [View](https://samuelpasquale.github.io/sheets/noise_area_momentum.html) |
-| `raschke_80_20` | 292 | $69,056 | 0.55 | 1.55 | $15,197 | [View](https://samuelpasquale.github.io/sheets/raschke_80_20.html) |
-| `first_hour_trend_day` | 892 | $82,841 | 0.43 | 1.21 | $18,292 | [View](https://samuelpasquale.github.io/sheets/first_hour_trend_day.html) |
+| `volatility_breakout` | 3,071 | $337,410 | 0.84 | 1.25 | $46,171 | [View](https://sampasquale.com/sheets/volatility_breakout.html) |
+| `noise_area_momentum` | 3,890 | $226,630 | 0.69 | 1.20 | $37,404 | [View](https://sampasquale.com/sheets/noise_area_momentum.html) |
+| `raschke_80_20` | 292 | $69,056 | 0.55 | 1.55 | $15,197 | [View](https://sampasquale.com/sheets/raschke_80_20.html) |
+| `first_hour_trend_day` | 892 | $82,841 | 0.43 | 1.21 | $18,292 | [View](https://sampasquale.com/sheets/first_hour_trend_day.html) |
 
 ![Tear sheet of the volatility breakout, 2010 to 2026](docs/results/volatility_breakout.png)
 
@@ -333,8 +334,8 @@ They include $2.25 per side in fees and slippage of 1 tick on entries and timed 
 - **Sources:** `raschke_80_20` is my variant of the 80-20 setup in *Street Smarts* by Linda Raschke and Laurence Connors (1995).
   `noise_area_momentum` implements *Beat the Market* by Carlo Zarattini, Andrew Aziz and Andrea Barbon (2024) with one contract per trade.
   `volatility_breakout` is my variant of the breakout in *Long-Term Secrets to Short-Term Trading* by Larry Williams.
-  `first_hour_trend_day` is my set of rules for the trend day described by Linda Raschke.
-- **Limits:** All four skip US holidays and early closes using calendar rules, which do not include Good Friday or unscheduled closures.
+  `first_hour_trend_day` is my implementation of the trend day described by Linda Raschke.
+- **Limits:** All four skip US holidays and early closes using a calendar calculation that does not include Good Friday or unscheduled closures.
   They are shared for research and are not trading advice.
 
 #### Example strategies
@@ -382,8 +383,8 @@ ledger: data/study.jsonl (33 entries)
 ```
 
 The best variation has a Sharpe ratio of 1.06 over three years and 1,641 trades, with a p-value of 0.04. However, it is the best of 33 trials
-on random data, where luck alone should produce a Sharpe ratio of about 1.02. After correction, the deflated Sharpe is 0.53, well below the
-0.95 needed to rule out luck.
+on random data, where chance alone should produce a Sharpe ratio of about 1.02. After correction, the deflated Sharpe is 0.53, well below the
+0.95 required for significance.
 
 How it works:
 
@@ -457,7 +458,7 @@ document.
 | Tear sheet | Contents |
 |---|---|
 | All | Equity curve, drawdown, a table of results by period, and net by year. **More detail** opens the monthly results, the largest drawdowns, the rolling Sharpe ratio, the distribution of daily results and the results by weekday |
-| Backtest | Adds the rules and settings, and under **More detail** the costs, exits, long and short trades, results by entry hour, and the report card with the overfitting statistics |
+| Backtest | Adds the logic and settings, and under **More detail** the costs, exits, long and short trades, results by entry hour, and the report card with the overfitting statistics |
 | Portfolio | Adds the headline figures, the size, result and contribution of each strategy, the monthly results, and the correlations between the strategies |
 
 In Python, `render` and `render_portfolio` also accept `periods`, which sets the columns of the table and shades those parts of the equity
@@ -465,7 +466,7 @@ curve, including a holdout. `tearsheet.render_summary` draws the same sheet from
 
 ![Tear sheet of a portfolio of sample results](docs/tearsheet_book.png)
 
-(The portfolio in this image is made of the included sample results, which are random trades with a profit built in.)
+(The portfolio in this image is made of the included sample results, which are randomly generated trades with a built-in profit.)
 
 ### Prop account simulator
 
@@ -503,7 +504,7 @@ How to read it:
   whether payouts occur first, and how many evaluations are needed to get there (mean fees).
 - **Cash:** Net of fees and the profit split. The 10th percentile represents a bad year.
 - **Own money:** The most money put in at one time before payouts cover it. The last column is exceeded in 5% of the simulated years.
-- **Mean and median:** Mean cash can be positive with no edge, since a small number of lucky paths can offset the cost of a cheap evaluation.
+- **Mean and median:** Mean cash can be positive with no edge, since a small number of favorable paths can offset the cost of a cheap evaluation.
   The median and the probability of a net loss are more reliable.
 
 The published rules of 29 accounts from Lucid Trading, Tradeify, Topstep, Apex Trader Funding, MyFundedFutures and FundedNext are included.
@@ -539,34 +540,34 @@ The same engine, statistics, portfolio reports and account simulator are availab
 fwb ui    # opens http://127.0.0.1:8765/
 ```
 
-![Making a strategy from menus](docs/ui_strategies.png)
+![Creating a strategy from menus](docs/ui_strategies.png)
 
-- **Strategies:** Make a strategy from menus, write or upload one, see the code of the included ones, and keep notes on ideas and on the status
-  of each strategy.
-- **Backtest:** Runs a strategy with your settings and costs, tests it for lookahead, and saves the result. **Test variations** runs up to 60
-  versions at once and shows whether the best one is likely to be luck.
-- **Portfolio:** Set the size of each strategy, and the equity curve, monthly results, correlations and contributions update immediately.
+- **Strategies:** Creates a strategy from menus, from code or from an uploaded file, shows the code of the included ones, and keeps notes on ideas and
+  on the status of each strategy.
+- **Backtest:** Runs a strategy with the selected settings and costs, tests it for lookahead bias, and saves the result. **Test variations** runs up to 60
+  variations at once and evaluates whether the best result is statistically significant.
+- **Portfolio:** Combines strategies at selected sizes, and updates the equity curve, monthly results, correlations and contributions immediately.
   The page can also search for a portfolio that suits an account, and compare up to four portfolios side by side. Portfolios can be
   compared to holding the market, have notes, and can be exported to a file.
 - **Prop accounts:** Runs the portfolio or a single result through the rules of an account, compares evaluation and funded sizes, and follows one
-  account day by day through your own history. **Several accounts over time** tests a plan that adds copied accounts from the payouts.
-- **Live results:** Shows the trades you made in a calendar, with the trades of each day, totals by month and by strategy, and the progress of the
+  account day by day through the historical results. **Several accounts over time** tests a plan that adds copied accounts from the payouts.
+- **Live results:** Displays actual trades in a calendar, with the trades of each day, totals by month and by strategy, and the progress of the
   account under its rules.
-- **Monitor:** Compares those trades with the range that the backtest makes likely, for the whole account and for each strategy.
+- **Monitor:** Compares actual trades with the range expected from the backtest, for the whole account and for each strategy.
 - **Library:** Loads price data (CSV, NinjaTrader, Databento) and trade lists. Each file is checked before it is added. The page
-  also lists every backtest that was run, because the number of attempts is part of judging a result.
+  also lists every backtest that was run, because the number of variations tested affects the statistical significance of a result.
 
 - **Pages of your own:** A folder in the workspace can add a page to the menu. [Pages of your own](docs/your-own-pages.md) explains the format.
 
 ![Portfolios found for one account, with sample results](docs/ui_find.png)
 
-The portfolio search tests many combinations, so its best result is partly luck. It uses only the first 70% of the history, shows how each portfolio did in
+The portfolio search tests many combinations, so its best result is partly due to chance. It uses only the first 70% of the history, shows how each portfolio did in
 the remaining 30%, and states how many combinations were tested.
 
 ![The Prop accounts page, with sample results](docs/ui_account.png)
 
-The portfolio in the images of the page is made of the sample results included with the software. They are random trades with a profit built in, so
-that the page has something to display, and are not backtests of any strategy.
+The portfolio in the images of the page is made of the sample results included with the software. They are randomly generated trades with a
+built-in profit, and are not backtests of any strategy.
 
 Everything that is loaded or saved goes into one folder, `workspace` by default (`--workspace` selects another one). It contains your
 data, strategies, results, rule sets, portfolios and trial ledger, separate from the package, so the software can be updated without changing

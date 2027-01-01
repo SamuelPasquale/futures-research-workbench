@@ -643,7 +643,7 @@ def render(result: engine.Result, title: str | None = None, card_text: str | Non
             about = about[len(name):][:1].upper() + about[len(name):][1:]
         subtitle = " ".join(x for x in (about, "Settings: " + ", ".join(f"{str(k).replace('_', ' ')} {v}" for k, v in params.items()) + "." if params else "") if x)
     if symbol in ("SYNES", "SYNNQ"):
-        subtitle = "These prices were made up at random to show the software. They are not market data, and this is not a result of the strategy in a real market. " + subtitle
+        subtitle = "These prices were randomly generated to demonstrate the software. They are not market data, and this is not a result of the strategy in a real market. " + subtitle
     if not m["trades"]:
         return render_summary({"title": title, "subtitle": subtitle.strip()})
     s = _summary(daily, t, periods, {

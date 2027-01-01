@@ -438,7 +438,7 @@ class Workbench:
                         self.ws.add_result(name, frame, {"kind": "sample", "source": sample.NOTE, "trades": trades, "intraday": True})
                 name, frame, trades, follows = sample.live()
                 if name not in have:
-                    self.ws.add_result(name, frame, {"kind": "import", "source": "made-up sample data", "trades": len(trades), "intraday": True, "role": "live", "tracks": follows}, trades)
+                    self.ws.add_result(name, frame, {"kind": "import", "source": "simulated sample data", "trades": len(trades), "intraday": True, "role": "live", "tracks": follows}, trades)
                 if not any(p["name"] == "Sample portfolio" for p in self.ws.portfolios()):
                     self.ws.save_portfolio("Sample portfolio", [{"key": k, "size": 1} for k in sample.SPECS])
                     self.ws.save_portfolio("Sample portfolio, three strategies", [{"key": "Sample trend", "size": 1}, {"key": "Sample reversal", "size": 2}, {"key": "Sample overnight", "size": 2}])

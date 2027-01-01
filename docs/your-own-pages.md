@@ -1,6 +1,6 @@
 # Pages of your own
 
-A folder in the workspace can add a page to the menu of the application. The page can show any information on the computer, such as a report
+A folder in the workspace can add a page to the menu of the application. The page can display any information on the computer, such as a report
 from another program, and can run Python code when it needs to.
 
 ```
